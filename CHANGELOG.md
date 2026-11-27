@@ -2,6 +2,10 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
+## v1.3.4
+
+- When adding a folder that a built-in entry already covers, the notice now says which group that entry lives in and that it can be migrated right there, instead of making it sound like the folder cannot be added.
+
 ## v1.3.3
 
 - Fixed apps that would not start after being moved to another drive: apps such as VS Code, Cursor and Discord could not read their own files once moved. Migration now handles this, and apps moved by earlier versions are repaired automatically on the next launch.

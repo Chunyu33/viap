@@ -304,10 +304,10 @@ pub fn add_custom_folder(path: String) -> Result<(), String> {
         return Err(format!("路径不存在或不是文件夹: {}", path));
     }
 
-    // 内置优先：命中内置规则时不再重复添加，直接把内置条目的名字告诉用户，
-    // 让他知道这个目录已经在列表里了（只是归在内置分组下）。
+    // 内置优先：命中内置规则时不再重复添加。前端一般会先拦截，这里负责列表
+    // 还没加载完时的兑底：文案与前端保持一致，说清楚目录已经在列表里，而不是「不能添加」。
     if let Some(name) = builtin_folder_covering(&path) {
-        return Err(format!("该目录已由内置的「{}」覆盖，无需重复添加", name));
+        return Err(format!("该目录已经在列表里了（内置条目「{}」），无需重复添加", name));
     }
 
     let display_name = folder_path

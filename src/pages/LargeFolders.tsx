@@ -32,6 +32,7 @@ import {
 import { TabNavigationContext } from '../App';
 import { readLocalUserSettings } from '../utils/userSettings';
 import AppDataAccordion from './largeFolders/AppDataAccordion';
+import { appDataGroupTitle } from './largeFolders/appDataGroups';
 
 function formatSize(bytes: number): string {
   if (bytes === 0) return '--';
@@ -1019,11 +1020,20 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     const target = normalizePathForCompare(selectedPath as string);
     const covered = folders.find((f) => normalizePathForCompare(f.path) === target);
     if (covered) {
+      if (covered.folder_type === 'Custom') {
+        showToast(`「${covered.display_name}」已经在列表里了`);
+        return;
+      }
+      // 存在同名不同路径的目录（如 AppData\Local\npm-cache 与 AppData\Roaming\npm-cache），
+      // 只说「已被内置覆盖」会让用户以为要加的那个加不了；
+      // 必须把内置条目叫什么、在哪个分组说清楚，用户才能确认被挡住的其实是另一个路径。
+      const groupName = covered.folder_type === 'System'
+        ? '系统文件夹'
+        : appDataGroupTitle(covered.id) ?? '应用数据';
       showToast(
-        covered.folder_type === 'Custom'
-          ? `「${covered.display_name}」已经在列表里了`
-          : `该目录已由内置的「${covered.display_name}」覆盖，无需再添加`,
+        `该目录已经在列表里了：内置条目「${covered.display_name}」（${groupName}分组），在那里迁移即可，无需重复添加`,
         'info',
+        6000,
       );
       return;
     }

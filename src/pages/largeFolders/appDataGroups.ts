@@ -74,6 +74,13 @@ const GROUP_ID_BY_FOLDER_ID: Record<string, AppDataGroupId> = {
   agent_browser_cache: 'ai',
 };
 
+/** 按条目 ID 反查所在分组的标题：内置条目被重复添加时，提示需要告诉用户去哪个分组找它。 */
+export function appDataGroupTitle(folderId: string): string | null {
+  const groupId = GROUP_ID_BY_FOLDER_ID[folderId];
+  if (!groupId) return null;
+  return GROUP_DEFINITIONS.find((definition) => definition.id === groupId)?.title ?? null;
+}
+
 /** 按 ID 一次性建索引，避免每个分类重复遍历完整列表。 */
 export function groupAppDataFolders(folders: LargeFolder[]): AppDataGroup[] {
   const foldersByGroup = new Map<AppDataGroupId, LargeFolder[]>();
