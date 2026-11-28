@@ -17,9 +17,10 @@ dist-ssr
 !.vscode/extensions.json
 .idea
 .DS_Store
-/.claude
-/.codex
-.workbuddy
+.claude/
+.zwork/
+.codex/
+.workbuddy/
 CLAUDE.*
 AGENTS.*
 /docs
