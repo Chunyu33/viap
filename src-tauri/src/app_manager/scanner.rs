@@ -624,26 +624,35 @@ impl AppScanner {
                 if display_name.is_empty() { return None; }
                 if is_system_component(&display_name) { return None; }
 
-                let install_location = resolve_install_location_from_registry(&subkey);
-                if install_location.is_empty() { return None; }
-                // 双重保险：防止 resolve_install_location_from_registry 边缘情况（如注册表
-                // InstallLocation 填了容器目录且 format 差异导致 is_container_directory 漏网）
-                if is_container_directory(Path::new(&install_location)) {
-                    return None;
-                }
+                let install_location = match resolve_install_location_from_registry(&subkey) {
+                    ResolvedInstallLocation::Verified(loc) => loc,
+                    // 位置不可信（典型：工具把绿色单文件所在合集目录登记为安装位置）。
+                    // 应用保留展示：卸载仍走注册表记录，但不统计体积、不提供迁移。
+                    ResolvedInstallLocation::Unverified => String::new(),
+                    ResolvedInstallLocation::NotFound => return None,
+                };
 
-                let loc_lower = install_location.to_lowercase();
-                if loc_lower.contains("\\windowsapps\\")
-                    || loc_lower.contains("\\program files\\windowsapps")
-                    || loc_lower.contains("\\program files (x86)\\windowsapps")
-                { return None; }
+                // 位置未知的条目跳过目录级过滤：空路径会被容器/盘符根判定误命中
+                if !install_location.is_empty() {
+                    // 双重保险：防止 resolve_install_location_from_registry 边缘情况（如注册表
+                    // InstallLocation 填了容器目录且 format 差异导致 is_container_directory 漏网）
+                    if is_container_directory(Path::new(&install_location)) {
+                        return None;
+                    }
 
-                let install_path = Path::new(&install_location);
-                if !install_path.exists() {
-                    let is_symlink = install_path.symlink_metadata()
-                        .map(|m| m.file_type().is_symlink())
-                        .unwrap_or(false);
-                    if !is_symlink { return None; }
+                    let loc_lower = install_location.to_lowercase();
+                    if loc_lower.contains("\\windowsapps\\")
+                        || loc_lower.contains("\\program files\\windowsapps")
+                        || loc_lower.contains("\\program files (x86)\\windowsapps")
+                    { return None; }
+
+                    let install_path = Path::new(&install_location);
+                    if !install_path.exists() {
+                        let is_symlink = install_path.symlink_metadata()
+                            .map(|m| m.file_type().is_symlink())
+                            .unwrap_or(false);
+                        if !is_symlink { return None; }
+                    }
                 }
 
                 let display_icon: String = subkey.get_value("DisplayIcon").unwrap_or_default();
@@ -953,29 +962,119 @@ fn normalize_path(path: &str) -> String {
     without_tail.to_lowercase()
 }
 
+/// 注册表安装位置的解析结果
+#[cfg(windows)]
+enum ResolvedInstallLocation {
+    /// 可信的安装目录
+    Verified(String),
+    /// 有登记但目录与文件对不上（典型：工具把绿色单文件所在的合集目录
+    /// 填成了 InstallLocation）。应用保留展示，位置视为未知：不统计体积、
+    /// 不提供迁移，卸载仍走注册表记录。
+    Unverified,
+    /// 完全无法定位安装位置
+    NotFound,
+}
+
 /// 从注册表子键汇聚安装位置：InstallLocation → DisplayIcon → UninstallString
 #[cfg(windows)]
-fn resolve_install_location_from_registry(subkey: &RegKey) -> String {
+fn resolve_install_location_from_registry(subkey: &RegKey) -> ResolvedInstallLocation {
+    let mut saw_unverifiable = false;
+
     // 1) InstallLocation
     let raw: String = subkey.get_value("InstallLocation").unwrap_or_default();
     let loc = raw.trim().trim_matches('"').trim_end_matches(['\\', '/']).to_string();
     if !loc.is_empty() && !is_container_directory(Path::new(&loc)) {
-        return loc;
+        // 第三方卸载管理工具给绿色软件补登记时，常把 exe 所在的合集目录直接
+        // 填进 InstallLocation。若 DisplayIcon/UninstallString 指向的文件就在
+        // 该目录下，用它验证目录归属；对不上时不再信任这个字段，但应用
+        // 保留展示（位置未知），由上层跳过体积统计与迁移。
+        match first_existing_file_in_location(&loc, subkey) {
+            Some(file_in_loc) => {
+                if validate_install_dir(Path::new(&loc), &file_in_loc) {
+                    return ResolvedInstallLocation::Verified(loc);
+                }
+                orbit_log!(
+                    "DEBUG", "scanner",
+                    "InstallLocation 与文件无归属关系，位置视为未知: {} (文件: {:?})",
+                    loc, file_in_loc
+                );
+                saw_unverifiable = true;
+            }
+            None => return ResolvedInstallLocation::Verified(loc),
+        }
     }
 
-    // 2) DisplayIcon 推导
-    let display_icon: String = subkey.get_value("DisplayIcon").unwrap_or_default();
-    if let Some(dir) = derive_install_location_from_icon(&display_icon) {
-        return dir.trim_end_matches(['\\', '/']).to_string();
+    // 2) DisplayIcon / 3) UninstallString 推导
+    for key in ["DisplayIcon", "UninstallString"] {
+        let value: String = subkey.get_value(key).unwrap_or_default();
+        if value.is_empty() {
+            continue;
+        }
+        match parse_install_location_from_string(&value) {
+            // 目录里有可验证的主文件：归属验证不过则不认这个目录
+            Some((dir, Some(main_file))) => {
+                if validate_install_dir(&dir, &main_file) {
+                    return ResolvedInstallLocation::Verified(
+                        dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
+                    );
+                }
+                orbit_log!(
+                    "DEBUG", "scanner",
+                    "{} 指向的文件与目录无归属关系，位置视为未知: {:?}",
+                    key, main_file
+                );
+                saw_unverifiable = true;
+            }
+            // 主文件已不存在（卸载器被删除的场景），目录本身是唯一证据，按原口径信任
+            Some((dir, None)) => {
+                return ResolvedInstallLocation::Verified(
+                    dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
+                );
+            }
+            None => {}
+        }
     }
 
-    // 3) UninstallString 推导
-    let uninstall_string: String = subkey.get_value("UninstallString").unwrap_or_default();
-    if let Some(dir) = derive_install_location_from_icon(&uninstall_string) {
-        return dir.trim_end_matches(['\\', '/']).to_string();
+    if saw_unverifiable {
+        ResolvedInstallLocation::Unverified
+    } else {
+        ResolvedInstallLocation::NotFound
     }
+}
 
-    String::new()
+/// 从 DisplayIcon / UninstallString 取第一个真实存在、且位于 `location` 之内的文件路径。
+///
+/// 没有指向该目录的文件证据时返回 None，调用方继续信任 InstallLocation——
+/// 只有注册表声明与实际文件相互印证、且归属验证仍失败时才拒绝该目录。
+#[cfg(windows)]
+fn first_existing_file_in_location(location: &str, subkey: &RegKey) -> Option<PathBuf> {
+    for key in ["DisplayIcon", "UninstallString"] {
+        let raw: String = subkey.get_value(key).unwrap_or_default();
+        if raw.is_empty() {
+            continue;
+        }
+        // 带引号取引号内路径（UninstallString 常带参数后缀）；否则取逗号前的主路径
+        let token = if raw.starts_with('"') {
+            let rest = &raw[1..];
+            let end = rest.find('"').map(|idx| &rest[..idx]).unwrap_or(rest);
+            end.trim().to_string()
+        } else {
+            raw.split(',').next().unwrap_or("").trim().to_string()
+        };
+        if token.is_empty() {
+            continue;
+        }
+        let path = Path::new(&token);
+        if !path.is_file() {
+            continue;
+        }
+        // 路径必须落在 InstallLocation 声明的目录内（前缀匹配 + 分隔符边界）
+        let loc_prefix = format!("{}\\", normalize_path(location));
+        if normalize_path(&token).starts_with(&loc_prefix) {
+            return Some(path.to_path_buf());
+        }
+    }
+    None
 }
 
 /// 校验 DisplayIcon 指向的文件是否存在，不存在则返回空
@@ -1083,9 +1182,12 @@ fn extract_dir_from_command_string(raw: &str) -> Option<String> {
     None
 }
 
-/// 从 DisplayIcon / UninstallString 尝试推导安装目录
+/// 从 DisplayIcon / UninstallString 解析安装目录与主文件。
+///
+/// 返回 (目录, 用于归属验证的文件路径)。主文件可能已不存在（卸载器被删除的
+/// 场景），此时第二个值为 None，目录本身是唯一证据；归属验证由调用方执行。
 #[cfg(windows)]
-fn derive_install_location_from_icon(icon_or_uninstall: &str) -> Option<String> {
+fn parse_install_location_from_string(icon_or_uninstall: &str) -> Option<(PathBuf, Option<PathBuf>)> {
     let raw = icon_or_uninstall.trim();
     if raw.is_empty() {
         return None;
@@ -1112,7 +1214,8 @@ fn derive_install_location_from_icon(icon_or_uninstall: &str) -> Option<String> 
     if !p.exists() {
         // 正则兜底：exe 文件不存在时，尝试从命令字符串中提取目录
         // 如 "C:\App\unins000.exe" /SILENT → 提取 C:\App
-        return extract_dir_from_command_string(raw);
+        let dir = extract_dir_from_command_string(raw)?;
+        return Some((PathBuf::from(dir), None));
     }
     let dir = if p.is_file() {
         p.parent()?.to_path_buf()
@@ -1130,12 +1233,12 @@ fn derive_install_location_from_icon(icon_or_uninstall: &str) -> Option<String> 
     if is_container_directory(&dir) {
         return None;
     }
-    // 主动验证安装目录合法性
-    // 防止 DisplayIcon/UninstallString 指向孤立 exe 时把父目录误作安装根
-    if p.is_file() && !validate_install_dir(&dir, p) {
-        return extract_dir_from_command_string(icon_or_uninstall);
-    }
-    Some(dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string())
+    let main_file = if p.is_file() {
+        Some(p.to_path_buf())
+    } else {
+        None
+    };
+    Some((dir, main_file))
 }
 
 /// 判断文件名是否像安装包/卸载器/更新器
@@ -2415,5 +2518,55 @@ mod tests {
         assert!(!exe_stems_are_related("go", "goland"));
         assert!(exe_stems_are_related("MyApp", "myapp"));
         assert!(exe_stems_are_related("photoshop", "photoshophelper"));
+    }
+
+    /// DisplayIcon 指向合集目录里的孤立 exe 时，推导必须返回 None。
+    /// 旧实现在验证失败后回落到 extract_dir_from_command_string，把同一个
+    /// 目录不经验证再返回一遍，导致整个合集目录被当成安装目录统计体积。
+    #[test]
+    fn test_derive_rejects_lone_exe_in_collection_dir() {
+        let tmp = std::env::temp_dir().join("viap_test_derive_collection");
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::create_dir_all(&tmp);
+        let tool = tmp.join("tool.exe");
+        let _ = fs::write(&tool, b"MZ");
+        // 同目录另一个互不相关的 exe：目录名与两个 exe 均无命名关联 → 聚合目录
+        let _ = fs::write(tmp.join("unrelated.exe"), b"MZ");
+
+        let display_icon = format!(r#"{}"#, tool.to_string_lossy());
+        let parsed = parse_install_location_from_string(&display_icon)
+            .expect("应解析出目录与主文件");
+        assert!(parsed.1.is_some(), "主文件存在时必须返回用于验证的文件路径");
+        assert!(
+            !validate_install_dir(&parsed.0, &parsed.1.unwrap()),
+            "合集目录必须无法通过归属验证"
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    /// 专属目录（目录名与 exe 同名）正常返回，验证不能误伤
+    #[test]
+    fn test_derive_keeps_dedicated_dir() {
+        let tmp = std::env::temp_dir().join("viap_test_derive_dedicated");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("mytool");
+        let _ = fs::create_dir_all(&dir);
+        let exe = dir.join("mytool.exe");
+        let _ = fs::write(&exe, b"MZ");
+
+        let display_icon = format!(r#"{}"#, exe.to_string_lossy());
+        let parsed = parse_install_location_from_string(&display_icon)
+            .expect("专属目录应当被解析");
+        assert!(
+            validate_install_dir(&parsed.0, &parsed.1.expect("主文件存在")),
+            "专属目录必须通过归属验证"
+        );
+        assert_eq!(
+            normalize_path(&parsed.0.to_string_lossy()),
+            normalize_path(&dir.to_string_lossy())
+        );
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -221,7 +221,7 @@ const AppRow = memo(function AppRow({
           style={{ color: 'var(--text-tertiary)' }}
           title={app.install_location}
         >
-          {app.install_location}
+          {app.install_location || '位置未知（登记信息与实际文件对不上）'}
         </span>
       </div>
 
@@ -242,9 +242,9 @@ const AppRow = memo(function AppRow({
       >
         <button
           onClick={() => onOpenFolder(app)}
-          disabled={operationsLocked}
+          disabled={operationsLocked || !app.install_location}
           className="btn btn-ghost btn-icon"
-          title="打开目录"
+          title={app.install_location ? '打开目录' : '未识别到安装目录'}
         >
           <FolderOpen className="w-3.5 h-3.5" />
         </button>
@@ -267,9 +267,11 @@ const AppRow = memo(function AppRow({
         ) : (
           <button
             onClick={() => onMigrate(app)}
-            disabled={operationsLocked || isViap}
+            disabled={operationsLocked || isViap || !app.install_location}
             className="btn btn-primary btn-sm h-6 text-[11px]"
-            title={isViap ? 'Viap 是当前运行的应用，不可迁移自身' : undefined}
+            title={isViap
+              ? 'Viap 是当前运行的应用，不可迁移自身'
+              : app.install_location ? undefined : '未识别到安装目录，无法迁移'}
           >
             迁移
           </button>

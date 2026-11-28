@@ -1480,6 +1480,8 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     const selectedApps = apps.filter((app) =>
       selectedKeys.has(app.registry_path || app.install_location)
       && !isViapSelf(app)
+      // 位置未知的条目（登记目录与实际文件对不上）没有可迁移的目录，同样排除
+      && !!app.install_location
       && !migratedPaths.some((p) => p.toLowerCase() === app.install_location.toLowerCase())
     );
     if (selectedApps.length === 0) return;

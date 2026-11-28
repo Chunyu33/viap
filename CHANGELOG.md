@@ -4,10 +4,14 @@
 
 ## v1.3.4
 
-- Fixed several data-loss risks: confirming an overwrite could delete the original folder when the two paths differ only in letter case; a migration backup of another app in the same parent folder could be cleaned up as a leftover; folders containing only empty files lost those files; links pointing to network shares broke after a migration; and cleaning up broken records no longer removes the link when the target drive is temporarily disconnected.
-- Folders containing OneDrive on-demand files now ask you to download them in OneDrive first, instead of silently pulling gigabytes over the network mid-migration or failing outright.
-- Migrations are steadier and messages are clearer: an unrelated running app is no longer mistaken for one holding the folder; missing free-space info on removable drives no longer reports a false "not enough space"; file locks, permission problems and a full target drive each explain their own fix; more data can be recovered on the next launch after the app crashes or loses power mid-migration; restoring a large app no longer freezes the interface, and only one migration or restore task may run at a time so they cannot interfere with each other.
-- Interface and notices: adding a folder that a built-in entry already covers now says which group that entry lives in and that it can be migrated right there; the migration dialog no longer stretches to fill the screen with long error text (the content area scrolls instead); and the "space saved" summary card on the Settings page blends into the glass background under the Liquid Glass appearance instead of standing out as a solid block.
+- Fixed overwrite confirmation deleting the original folder when the two paths differ only in letter case.
+- Migration backups are no longer cleaned up as leftovers, and more data is recoverable after an interruption.
+- Folders holding only empty files no longer lose them, and links to network shares survive migration.
+- Migration links are no longer cleaned up while the target drive is disconnected, and OneDrive on-demand files ask to be downloaded first.
+- A portable single-exe app no longer claims its whole collection folder as size and migration scope; it stays listed with an unknown location.
+- Error messages for locks, permissions and disk space are now accurate; unrelated running apps no longer false-positive as locks and removable drives no longer report a false space shortage.
+- Restoring a large app no longer freezes the interface, and the migration dialog no longer stretches to full screen on long error text.
+- The Settings summary card blends into the Liquid Glass appearance, and the add-folder notice now names the covered entry's group.
 
 ## v1.3.3
 
