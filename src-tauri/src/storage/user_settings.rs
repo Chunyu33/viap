@@ -27,6 +27,8 @@ fn default_font_size() -> u8 {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UserSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<crate::i18n::Language>,
     #[serde(default)]
     pub default_app_target_path: String,
     #[serde(default)]
@@ -80,6 +82,7 @@ const MAX_WINDOW_SIDE: u32 = 20_000;
 impl Default for UserSettings {
     fn default() -> Self {
         Self {
+            language: None,
             default_app_target_path: String::new(),
             default_data_target_path: String::new(),
             use_recycle_bin: true,
@@ -138,9 +141,11 @@ pub fn get_user_settings() -> Result<UserSettingsLoadResult, String> {
     }
 
     let json =
-        std::fs::read_to_string(&path).map_err(|error| format!("读取用户设置失败: {}", error))?;
+        std::fs::read_to_string(&path).map_err(|error| crate::localized_format!("读取用户设置失败: {}",
+            "Could not read user settings: {}", error))?;
     let settings = serde_json::from_str::<UserSettings>(&json)
-        .map_err(|error| format!("解析用户设置失败: {}", error))?
+        .map_err(|error| crate::localized_format!("解析用户设置失败: {}",
+            "Could not parse user settings: {}", error))?
         .normalized();
     Ok(UserSettingsLoadResult {
         settings,
@@ -154,6 +159,9 @@ pub fn get_user_settings() -> Result<UserSettingsLoadResult, String> {
 /// 这里从磁盘上的旧值补齐，避免保存其它设置时把记忆的窗口尺寸清掉。
 #[tauri::command]
 pub fn save_user_settings(settings: UserSettings) -> Result<(), String> {
+    let _guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .map_err(|_| crate::i18n::text("用户设置写入锁已损坏，请重启应用后重试", "Settings write lock failed. Restart Viap and try again.").to_string())?;
     let mut merged = settings.normalized();
     let previous = load_current_settings();
     if merged.window_width.is_none() {
@@ -177,6 +185,9 @@ pub fn save_window_state(width: u32, height: u32) -> Result<(), String> {
         return Ok(());
     }
 
+    let _guard = SETTINGS_WRITE_LOCK
+        .lock()
+        .map_err(|_| crate::i18n::text("用户设置写入锁已损坏，请重启应用后重试", "Settings write lock failed. Restart Viap and try again.").to_string())?;
     let mut settings = load_current_settings();
     if settings.window_width == Some(width) && settings.window_height == Some(height) {
         // 尺寸没变就不落盘，避免无意义的磁盘写入
@@ -198,15 +209,15 @@ pub(crate) fn saved_window_size() -> Option<(u32, u32)> {
 
 /// 原子写入设置文件；写入期间串行化，避免多个调用同时操作同一个临时文件
 fn write_settings(settings: &UserSettings) -> Result<(), String> {
-    let _guard = SETTINGS_WRITE_LOCK
-        .lock()
-        .map_err(|_| "用户设置写入锁已损坏，请重启应用后重试".to_string())?;
     let path = settings_path();
     let json = serde_json::to_string_pretty(settings)
-        .map_err(|error| format!("序列化用户设置失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("序列化用户设置失败: {}",
+            "Could not serialize user settings: {}", error))?;
     let temp_path = path.with_extension("json.tmp");
-    std::fs::write(&temp_path, json).map_err(|error| format!("写入用户设置失败: {}", error))?;
-    std::fs::rename(&temp_path, &path).map_err(|error| format!("更新用户设置失败: {}", error))?;
+    std::fs::write(&temp_path, json).map_err(|error| crate::localized_format!("写入用户设置失败: {}",
+        "Could not write user settings: {}", error))?;
+    std::fs::rename(&temp_path, &path).map_err(|error| crate::localized_format!("更新用户设置失败: {}",
+        "Could not update user settings: {}", error))?;
     Ok(())
 }
 

@@ -26,7 +26,7 @@ impl Drop for OperationLockGuard {
 /// 尝试获取操作锁，返回 RAII 守卫；若已被占用则返回错误信息
 pub fn try_acquire_operation_lock() -> Result<OperationLockGuard, String> {
     if OPERATION_LOCK.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err("另一个迁移或恢复任务正在进行中，请等待完成后再试".to_string());
+        return Err(crate::i18n::text("另一个迁移或恢复任务正在进行中，请等待完成后再试", "Another migration or restore operation is in progress. Wait for it to finish and try again.").to_string());
     }
     Ok(OperationLockGuard)
 }
@@ -132,11 +132,12 @@ pub fn expand_env_vars(path_str: &str) -> String {
 pub fn check_disk_space_for_restore(target_dir: &Path, required_bytes: u64) -> Result<(u64, u64), String> {
     let required_with_buffer = (required_bytes as f64 * 1.1) as u64;
     let available = available_space_for_path(target_dir)
-        .ok_or_else(|| format!("未找到目标磁盘: {}", target_dir.display()))?;
+        .ok_or_else(|| crate::localized_format!("未找到目标磁盘: {}",
+            "Destination drive not found: {}", target_dir.display()))?;
 
     if available < required_with_buffer {
-        return Err(format!(
-            "目标磁盘空间不足：需要 {} 字节（含 10% 缓冲），可用 {} 字节",
+        return Err(crate::localized_format!("目标磁盘空间不足：需要 {} 字节（含 10% 缓冲），可用 {} 字节",
+                "Insufficient destination space. Required: {} bytes (including a 10% buffer). Available: {} bytes.",
             required_with_buffer, available
         ));
     }

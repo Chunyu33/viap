@@ -43,7 +43,7 @@ pub(crate) fn check_file_locks(
     use std::os::windows::fs::OpenOptionsExt;
 
     if cancel_flag.load(Ordering::Relaxed) {
-        return vec!["检测已取消".to_string()];
+        return vec![crate::i18n::text("检测已取消", "Check canceled").to_string()];
     }
 
     let source_root = &plan.source_root;
@@ -78,7 +78,8 @@ pub(crate) fn check_file_locks(
         progress(
             "checking",
             percent,
-            &format!("正在检测文件占用 {}/{}", checked, total_files),
+            &crate::localized_format!("正在检测文件占用 {}/{}",
+                "Checking for locked files {}/{}", checked, total_files),
             0,
             0,
         );
@@ -115,7 +116,7 @@ pub(crate) fn check_file_locks(
                     if list.len() < 10 {
                         list.push(relative_path.to_string_lossy().to_string());
                         if list.len() >= 10 {
-                            list.push("...（更多文件被占用）".to_string());
+                            list.push(crate::i18n::text("...（更多文件被占用）", "... (more locked files)").to_string());
                             done.store(true, Ordering::Relaxed);
                         }
                     }
@@ -127,7 +128,7 @@ pub(crate) fn check_file_locks(
     report_progress(total_files);
 
     if cancel_flag.load(Ordering::Relaxed) {
-        return vec!["检测已取消".to_string()];
+        return vec![crate::i18n::text("检测已取消", "Check canceled").to_string()];
     }
     let mut result = locked_files.into_inner().unwrap();
     // 并行收集顺序不定，按路径排序让提示稳定

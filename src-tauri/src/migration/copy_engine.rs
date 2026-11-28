@@ -81,7 +81,7 @@ pub(crate) fn build_copy_plan(
     cancel_flag: &Arc<AtomicBool>,
     progress: ProgressReporter<'_>,
 ) -> Result<CopyPlan, String> {
-    progress("counting", 1.0, "正在扫描文件列表...", 0, 0);
+    progress("counting", 1.0, crate::i18n::text("正在扫描文件列表...", "Scanning files..."), 0, 0);
 
     let mut file_list: Vec<(PathBuf, u64)> = Vec::new();
     let mut dir_list: Vec<PathBuf> = Vec::new();
@@ -106,14 +106,16 @@ pub(crate) fn build_copy_plan(
                 log_warn!("migration", "扫描时条目已消失，跳过: {}", error);
                 continue;
             }
-            Err(error) => return Err(format!("目录遍历失败 {}: {}", source.display(), error)),
+            Err(error) => return Err(crate::localized_format!("目录遍历失败 {}: {}",
+                "Could not traverse folder {}: {}", source.display(), error)),
         };
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
 
         let rel_path = entry.path().strip_prefix(source)
-            .map_err(|e| format!("路径解析失败: {}", e))?;
+            .map_err(|e| crate::localized_format!("路径解析失败: {}",
+                "Could not resolve path: {}", e))?;
         if rel_path.as_os_str().is_empty() {
             continue;
         }
@@ -127,12 +129,12 @@ pub(crate) fn build_copy_plan(
             // read_link 只对真正的链接（符号链接/装载点/联接）成功，以此区分；
             // 无法识别的重解析点宁可中止并告知解决办法，也不静默出错。
             if fs::read_link(entry.path()).is_err() {
-                return Err(format!(
-                    "目录中包含 OneDrive 按需文件或其他特殊系统文件，无法安全迁移。\n\
+                return Err(crate::localized_format!("目录中包含 OneDrive 按需文件或其他特殊系统文件，无法安全迁移。\n\
                      位置：{}\n\n\
                      解决办法：\n\
                      1. 在 OneDrive 中将这些文件设为「始终保留在此设备」，下载完成后再迁移\n\
                      2. 或改用不含按需文件的其他目录进行迁移",
+                        "This folder contains OneDrive online-only files or other special system files that cannot be migrated safely.\nLocation: {}\n\nIn OneDrive, choose “Always keep on this device” and wait for the download to finish, or select a folder without online-only files.",
                     entry.path().display()
                 ));
             }
@@ -151,7 +153,8 @@ pub(crate) fn build_copy_plan(
             dir_list.push(rel_path.to_path_buf());
         } else if entry.file_type().is_file() {
             let size = entry.metadata()
-                .map_err(|e| format!("读取文件元数据失败 {}: {}", entry.path().display(), e))?
+                .map_err(|e| crate::localized_format!("读取文件元数据失败 {}: {}",
+                    "Could not read file metadata for {}: {}", entry.path().display(), e))?
                 .len();
             total_size += size;
             scanned_files += 1;
@@ -165,7 +168,8 @@ pub(crate) fn build_copy_plan(
             progress(
                 "counting",
                 percent,
-                &format!("已扫描 {} 个文件，{}", scanned_files, format_bytes(total_size)),
+                &crate::localized_format!("已扫描 {} 个文件，{}",
+                    "Scanned {} files, {}", scanned_files, format_bytes(total_size)),
                 total_size,
                 0,
             );
@@ -176,7 +180,8 @@ pub(crate) fn build_copy_plan(
     progress(
         "counting",
         9.0,
-        &format!("扫描完成：{} 个文件，{}", scanned_files, format_bytes(total_size)),
+        &crate::localized_format!("扫描完成：{} 个文件，{}",
+            "Scan complete: {} files, {}", scanned_files, format_bytes(total_size)),
         total_size,
         total_size,
     );
@@ -288,8 +293,8 @@ fn try_report_progress(
         progress(
             "copying",
             current_pct as f64,
-            &format!(
-                "已复制 {} / {}",
+            &crate::localized_format!("已复制 {} / {}",
+                    "Copied {} / {}",
                 format_bytes(new_copied),
                 format_bytes(total_size)
             ),
@@ -344,38 +349,39 @@ fn map_copy_error(src: &Path, err: WIN32_ERROR) -> String {
     let code = err.0;
     if code == 32 {
         // 32 = ERROR_SHARING_VIOLATION：文件确实被其他进程占用，关闭程序有效
-        format!(
-            "复制过程中文件被程序占用: {}\n请关闭相关程序后重试。",
+        crate::localized_format!("复制过程中文件被程序占用: {}\n请关闭相关程序后重试。",
+                "File in use during copy: {}\nClose the app using the file and try again.",
             src.display()
         )
     } else if code == 5 {
         // 5 = ERROR_ACCESS_DENIED：多为 ACL 权限问题而非占用，关闭程序无效，
         // 文案必须引导用户去修权限，否则会白关一轮程序
-        format!(
-            "复制文件失败 {}（拒绝访问）。\n\
+        crate::localized_format!("复制文件失败 {}（拒绝访问）。\n\
              这通常是文件权限不足而非程序占用：请以管理员身份运行本程序后重试；\n\
              若仍失败，请确认该文件未被加密或受其他安全软件保护。",
+                "Could not copy {}: Access is denied.\nTry running Viap as administrator. If copying still fails, check whether the file is encrypted or protected by security software.",
             src.display()
         )
     } else if code == 112 {
         // 112 = ERROR_DISK_FULL：目标盘被并发写入填满时预检拦不住，给出明确指引
-        format!(
-            "复制文件失败 {}（目标磁盘空间不足）。\n\
+        crate::localized_format!("复制文件失败 {}（目标磁盘空间不足）。\n\
              目标盘空间在迁移过程中被占满，请清理目标盘或更换空间更大的磁盘后重试。",
+                "Could not copy {}: the destination drive is full.\nFree space or choose a drive with more space, then try again.",
             src.display()
         )
     } else if code == 3 || code == 206 {
         // 3 = ERROR_PATH_NOT_FOUND，206 = ERROR_FILENAME_EXCED_RANGE：
         // 修复长路径后仍出现时多为目标盘目录被外部删除或路径本身非法
-        format!(
-            "复制文件失败 {}（错误码 {}：路径不存在或路径过长）\n\
+        crate::localized_format!("复制文件失败 {}（错误码 {}：路径不存在或路径过长）\n\
              请确认源文件与目标目录仍然存在；若目标目录被移动或删除，请重新选择迁移目录后重试。",
+                "Could not copy {} (error {}): path missing or too long.\nCheck that both paths still exist. If the destination was moved or deleted, choose it again.",
             src.display(),
             code
         )
     } else {
         // 只输出错误码即可定位问题（WIN32_ERROR 未实现 Display，错误名由上层提示覆盖）
-        format!("复制文件失败 {}（错误码 {}）", src.display(), code)
+        crate::localized_format!("复制文件失败 {}（错误码 {}）",
+            "Could not copy {} (error {})", src.display(), code)
     }
 }
 
@@ -403,12 +409,13 @@ fn copy_file_with_cancel(
     let file_size = match fs::metadata(src) {
         Ok(meta) => meta.len(),
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-            return Err(format!(
-                "复制过程中文件被程序占用: {}\n请关闭相关程序后重试。",
+            return Err(crate::localized_format!("复制过程中文件被程序占用: {}\n请关闭相关程序后重试。",
+                    "File in use during copy: {}\nClose the app using the file and try again.",
                 src.display()
             ));
         }
-        Err(e) => return Err(format!("读取文件元数据失败 {}: {}", src.display(), e)),
+        Err(e) => return Err(crate::localized_format!("读取文件元数据失败 {}: {}",
+            "Could not read file metadata for {}: {}", src.display(), e)),
     };
 
     // 必须使用扩展长度路径：程序未声明 longPathAware，原生 CopyFileExW 在
@@ -456,7 +463,7 @@ fn copy_file_with_cancel(
         // 1235 = ERROR_REQUEST_ABORTED：进度回调返回了 PROGRESS_CANCEL（用户/内部取消）
         if err.0 == 1235 {
             let _ = fs::remove_file(dest);
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
         if use_no_buffering {
             // 无缓冲复制失败（卷不支持等），清掉半成品后降级重试
@@ -490,7 +497,8 @@ fn copy_file_with_cancel(
     _total_size: u64,
     _progress: ProgressReporter<'_>,
 ) -> Result<u64, String> {
-    fs::copy(src, dest).map_err(|e| format!("复制文件失败 {}: {}", src.display(), e))
+    fs::copy(src, dest).map_err(|e| crate::localized_format!("复制文件失败 {}: {}",
+        "Could not copy {}: {}", src.display(), e))
 }
 
 /// 带进度上报和取消支持的文件复制
@@ -532,10 +540,11 @@ pub(crate) fn copy_dir(
         for dir in dirs {
             // 数万目录的树上这段可能耗时数秒，及时响应取消请求
             if cancel_flag.load(Ordering::Relaxed) {
-                return Err("用户取消了迁移".to_string());
+                return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
             }
             fs::create_dir_all(&dir)
-                .map_err(|e| format!("创建目录失败 {}: {}", dir.display(), e))?;
+                .map_err(|e| crate::localized_format!("创建目录失败 {}: {}",
+                    "Could not create folder {}: {}", dir.display(), e))?;
         }
     }
 
@@ -543,7 +552,7 @@ pub(crate) fn copy_dir(
     // file_list 非空但 total_size == 0 时提前返回会静默丢弃这些占位/标记文件，
     // 主流程照常换链报成功，应用迁过去后缺标记文件。必须以清单是否为空为准。
     if file_list.is_empty() && link_list.is_empty() {
-        progress("copying", 88.0, "源目录为空，已复制目录结构", 0, 0);
+        progress("copying", 88.0, crate::i18n::text("源目录为空，已复制目录结构", "Source folder is empty. Copied the folder structure."), 0, 0);
         return Ok((0, 0));
     }
 
@@ -557,7 +566,7 @@ pub(crate) fn copy_dir(
     large_files.sort_by(|a, b| b.1.cmp(&a.1));
 
     if total_size > 0 {
-        progress("copying", 10.0, "开始复制文件...", 0, total_size);
+        progress("copying", 10.0, crate::i18n::text("开始复制文件...", "Starting file copy..."), 0, total_size);
     }
 
     let internal_cancel = Arc::new(AtomicBool::new(false));
@@ -611,7 +620,8 @@ pub(crate) fn copy_dir(
         let copy_pool = rayon::ThreadPoolBuilder::new()
             .num_threads(COPY_PARALLELISM)
             .build()
-            .map_err(|e| format!("创建复制线程池失败: {}", e))?;
+            .map_err(|e| crate::localized_format!("创建复制线程池失败: {}",
+                "Could not create copy worker pool: {}", e))?;
         copy_pool.install(|| {
             small_files.par_iter().for_each(|(relative_path, size)| {
                 // 任一条件触发即跳过：已有错误 / 用户取消 / 内部取消
@@ -655,22 +665,22 @@ pub(crate) fn copy_dir(
         return Err(err);
     }
     if cancel_flag.load(Ordering::Relaxed) {
-        return Err("用户取消了迁移".to_string());
+        return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
     }
 
     // 阶段 3：重建源目录内的目录链接（放在文件之后，保证链接指向的位置已就绪）
     if !link_list.is_empty() {
-        progress("linking", 89.0, "正在重建目录链接...", total_size, total_size);
+        progress("linking", 89.0, crate::i18n::text("正在重建目录链接...", "Rebuilding directory links..."), total_size, total_size);
         for link in &link_list {
             if cancel_flag.load(Ordering::Relaxed) {
-                return Err("用户取消了迁移".to_string());
+                return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
             }
             let link_dest = target_root.join(&link.relative_path);
             // 链接创建失败必须让整个迁移失败：目标树缺链接等于结构不完整，
             // 此时源目录尚未删除，中止后数据仍然安全
             create_directory_link(&link.target, &link_dest).map_err(|e| {
-                format!(
-                    "重建目录链接失败 {} -> {}: {}",
+                crate::localized_format!("重建目录链接失败 {} -> {}: {}",
+                        "Could not rebuild directory link {} → {}: {}",
                     link_dest.display(),
                     link.target.display(),
                     e

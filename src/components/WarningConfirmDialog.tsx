@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 高风险操作确认弹窗
 // WARNING 级别危险路径命中时弹出，展示风险原因 + 免责声明，
 // 用户确认后才放行迁移流程
@@ -33,10 +34,10 @@ export default function WarningConfirmDialog({
           <div className="flex items-center gap-2">
             <AlertTriangle style={{ width: 16, height: 16, color: 'var(--color-warning)' }} />
             <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>
-              高风险操作确认
+              {uiText("高风险操作确认")}
             </h2>
           </div>
-          <button onClick={onCancel} className="btn btn-ghost btn-icon" aria-label="关闭">
+          <button onClick={onCancel} className="btn btn-ghost btn-icon" aria-label={uiText("关闭")}>
             <X style={{ width: 14, height: 14 }} />
           </button>
         </div>
@@ -47,7 +48,7 @@ export default function WarningConfirmDialog({
           style={{ borderTop: '1px solid var(--border-color)', background: 'var(--bg-modal-footer)' }}
         >
           <button onClick={onCancel} className="btn btn-sm">
-            取消
+            {uiText("取消")}
           </button>
           <button
             onClick={onConfirm}
@@ -58,14 +59,14 @@ export default function WarningConfirmDialog({
               borderColor: 'var(--color-warning)',
             }}
           >
-            我已了解风险，继续迁移
+            {uiText("我已了解风险，继续迁移")}
           </button>
         </div>
       }
     >
       {/* 命中信息 */}
       <p className="text-sm font-medium mb-3" style={{ color: 'var(--text-primary)' }}>
-        {warningInfo.label} 属于「{warningInfo.category}」类目录
+        {warningInfo.label} {uiText("属于「")}{warningInfo.category}{uiText("」类目录")}
       </p>
 
       {/* 风险原因 */}

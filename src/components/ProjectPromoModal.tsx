@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 项目推介弹窗组件
 // 展示 LightC 和 BinlockX 两个关联项目的简介与下载信息
 
@@ -37,23 +38,23 @@ const projects: ProjectInfo[] = [
   {
     name: 'LightC',
     summary:
-      '一款轻量级、专注 Windows C盘优化的工具。能自动找出并清理 C 盘的临时文件、浏览器缓存、回收站垃圾、社交软件缓存等无用文件，帮你快速释放磁盘空间。同时支持大文件扫描、应用卸载残留清理、右键菜单管理和系统瘦身，操作直观，清理安全。',
+      uiText("一款轻量级、专注 Windows C盘优化的工具。能自动找出并清理 C 盘的临时文件、浏览器缓存、回收站垃圾、社交软件缓存等无用文件，帮你快速释放磁盘空间。同时支持大文件扫描、应用卸载残留清理、右键菜单管理和系统瘦身，操作直观，清理安全。"),
     icon: <img src={lightcIcon} className="w-5 h-5 project-promo-icon" alt="LightC" />,
     iconColor: '#F59E0B',
     links: [
-      { label: '官网', url: 'https://lightc.app/', kind: 'website' },
-      { label: '网盘下载', url: 'https://pan.quark.cn/s/bce8f722bf33', kind: 'download' },
+      { label: uiText("官网"), url: 'https://lightc.app/', kind: 'website' },
+      { label: uiText("网盘下载"), url: 'https://pan.quark.cn/s/bce8f722bf33', kind: 'download' },
     ],
   },
   {
     name: 'BinlockX',
     summary:
-      '一款轻量级，专注本地文件隐私、安全的工具。支持高强度文件加密，即使电脑被他人访问也无法打开你的私密文件。内置隐私空间功能，文件放入后自动隐藏并加密；支持彻底粉碎敏感文件，粉碎后无法恢复。适合保护重要文档、私人照片和工作资料。',
+      uiText("一款轻量级，专注本地文件隐私、安全的工具。支持高强度文件加密，即使电脑被他人访问也无法打开你的私密文件。内置隐私空间功能，文件放入后自动隐藏并加密；支持彻底粉碎敏感文件，粉碎后无法恢复。适合保护重要文档、私人照片和工作资料。"),
     icon: <img src={binlockxIcon} className="w-5 h-5 project-promo-icon" alt="BinlockX" />,
     iconColor: '#10B981',
     links: [
-      { label: '官网', url: 'https://binlockx.evan666.cc/', kind: 'website' },
-      { label: '网盘下载', url: 'https://pan.quark.cn/s/4243a5142b29', kind: 'download' },
+      { label: uiText("官网"), url: 'https://binlockx.evan666.cc/', kind: 'website' },
+      { label: uiText("网盘下载"), url: 'https://pan.quark.cn/s/4243a5142b29', kind: 'download' },
     ],
   },
 ];
@@ -77,7 +78,7 @@ export default function ProjectPromoModal({ isOpen, onClose }: ProjectPromoModal
         }
       `}</style>
 
-      <Modal isOpen={isOpen} onClose={onClose} title="更多实用工具" width={460}>
+      <Modal isOpen={isOpen} onClose={onClose} title={uiText("更多实用工具")} width={460}>
         <div className="space-y-4">
           {projects.map((proj) => (
             <div
@@ -132,14 +133,14 @@ export default function ProjectPromoModal({ isOpen, onClose }: ProjectPromoModal
                     );
                   })}
                 {proj.links.every((link) => !link.url) && (
-                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>即将上线，敬请期待</span>
+                  <span className="text-xs" style={{ color: 'var(--text-tertiary)' }}>{uiText("即将上线，敬请期待")}</span>
                 )}
               </div>
             </div>
           ))}
 
           <p className="text-[10px] text-center" style={{ color: 'var(--text-tertiary)' }}>
-            以上同为我维护的工具，欢迎试试看
+            {uiText("以上同为我维护的工具，欢迎试试看")}
           </p>
         </div>
       </Modal>

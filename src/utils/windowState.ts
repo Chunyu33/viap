@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 窗口尺寸记忆
 //
 // 拖动窗口时会连续触发 resize 事件（一次拖动几十次），而每次保存都是一次
@@ -46,7 +47,7 @@ export async function startWindowSizeTracking(): Promise<() => void> {
       timer = window.setTimeout(() => {
         timer = null;
         // 防抖回调里再读取当前尺寸，保证写入的是最终值而不是事件里的中间值
-        void persistSize().catch((error) => logger.error('保存窗口尺寸失败:', error));
+        void persistSize().catch((error) => logger.error(uiText("保存窗口尺寸失败:"), error));
       }, SAVE_DEBOUNCE_MS);
     });
 
@@ -56,7 +57,7 @@ export async function startWindowSizeTracking(): Promise<() => void> {
     };
   } catch (error) {
     // 浏览器环境下没有窗口 API，仅记录不影响应用启动
-    logger.warn('窗口尺寸跟踪未启用:', error);
+    logger.warn(uiText("窗口尺寸跟踪未启用:"), error);
     return () => undefined;
   }
 }

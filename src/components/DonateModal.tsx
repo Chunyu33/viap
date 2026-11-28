@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 赞赏弹窗组件
 // 展示微信/支付宝赞赏码，支持切换
 
@@ -15,8 +16,8 @@ interface DonateModalProps {
 type QRTab = 'wechat' | 'alipay';
 
 const tabs: { key: QRTab; label: string; src: string; color: string }[] = [
-  { key: 'wechat', label: '微信', src: WechatQR, color: '#07C160' },
-  { key: 'alipay', label: '支付宝', src: AlipayQR, color: '#1677FF' },
+  { key: 'wechat', label: uiText("微信"), src: WechatQR, color: '#07C160' },
+  { key: 'alipay', label: uiText("支付宝"), src: AlipayQR, color: '#1677FF' },
 ];
 
 export default function DonateModal({ isOpen, onClose }: DonateModalProps) {
@@ -36,16 +37,16 @@ export default function DonateModal({ isOpen, onClose }: DonateModalProps) {
         >
           <h2 className="text-sm font-semibold flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
             <Heart className="h-4 w-4" style={{ color: 'var(--color-danger)' }} />
-            支持作者
+            {uiText("支持作者")}
           </h2>
-          <button onClick={onClose} className="btn btn-ghost btn-icon" aria-label="关闭">
+          <button onClick={onClose} className="btn btn-ghost btn-icon" aria-label={uiText("关闭")}>
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       }
     >
       <p className="text-xs text-center mb-4" style={{ color: 'var(--text-secondary)' }}>
-        如果 Viap 帮你省下了磁盘空间，欢迎请我喝杯咖啡 ☕️
+        {uiText("如果 Viap 帮你省下了磁盘空间，欢迎请我喝杯咖啡 ☕️")}
       </p>
 
       {/* 滑块切换 — 微信绿 / 支付宝蓝 */}
@@ -87,14 +88,14 @@ export default function DonateModal({ isOpen, onClose }: DonateModalProps) {
       <div className="flex items-center justify-center">
         <img
           src={activeSrc}
-          alt={`${tab} 赞赏码`}
+          alt={uiText("{0} 赞赏码", tab)}
           className="rounded-lg"
           style={{ width: '280px', height: '280px', objectFit: 'contain', background: '#fff' }}
         />
       </div>
 
       <p className="text-[10px] text-center mt-3" style={{ color: 'var(--text-tertiary)' }}>
-        感谢你的支持！
+        {uiText("感谢你的支持！")}
       </p>
     </Modal>
   );

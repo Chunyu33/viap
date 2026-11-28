@@ -1,13 +1,14 @@
+import { uiText } from '../../i18n';
 import type { LargeFolder } from '../../types';
 import type { AppDataGroup, AppDataGroupId } from './types';
 
 const GROUP_DEFINITIONS: Array<Pick<AppDataGroup, 'id' | 'title'>> = [
-  { id: 'social', title: '社交软件' },
-  { id: 'browser', title: '浏览器与缓存' },
-  { id: 'developer', title: '开发环境' },
-  { id: 'creative', title: '创意设计' },
-  { id: 'ai', title: 'AI 工具' },
-  { id: 'other', title: '其他应用数据' },
+  { id: 'social', title: uiText("社交软件") },
+  { id: 'browser', title: uiText("浏览器与缓存") },
+  { id: 'developer', title: uiText("开发环境") },
+  { id: 'creative', title: uiText("创意设计") },
+  { id: 'ai', title: uiText("AI 工具") },
+  { id: 'other', title: uiText("其他应用数据") },
 ];
 
 /** 只维护模板 ID 与分类的映射，避免显示名称变化导致分类失效。 */

@@ -24,16 +24,16 @@ pub(crate) fn remove_directory_robust(path: &Path) -> Result<(), std::io::Error>
         if let Some((failed_file, file_err)) = first_file_error {
             std::io::Error::new(
                 file_err.kind(),
-                format!(
-                    "文件删除失败（被占用：{}，原因：{}）；根目录删除失败：{}",
+                crate::localized_format!("文件删除失败（被占用：{}，原因：{}）；根目录删除失败：{}",
+                        "Could not delete locked file {}: {}. Could not remove root folder: {}",
                     failed_file.display(), file_err, e
                 ),
             )
         } else if let Some((failed_dir, dir_err)) = first_dir_error {
             std::io::Error::new(
                 dir_err.kind(),
-                format!(
-                    "子目录删除失败（目录：{}，原因：{}）；根目录删除失败：{}",
+                crate::localized_format!("子目录删除失败（目录：{}，原因：{}）；根目录删除失败：{}",
+                        "Could not remove subfolder {}: {}. Could not remove root folder: {}",
                     failed_dir.display(), dir_err, e
                 ),
             )

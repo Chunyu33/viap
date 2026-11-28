@@ -58,11 +58,11 @@ pub fn get_large_folders() -> Result<Vec<LargeFolder>, String> {
 
     // ========== 系统文件夹 ==========
     let system_folders: Vec<(&str, &str, fn() -> Option<PathBuf>, Vec<&str>)> = vec![
-        ("desktop", "桌面", dirs::desktop_dir as fn() -> Option<PathBuf>, vec!["explorer.exe"]),
-        ("documents", "文档", dirs::document_dir as fn() -> Option<PathBuf>, vec![]),
-        ("downloads", "下载", dirs::download_dir as fn() -> Option<PathBuf>, vec![]),
-        ("pictures", "图片", dirs::picture_dir as fn() -> Option<PathBuf>, vec![]),
-        ("videos", "视频", dirs::video_dir as fn() -> Option<PathBuf>, vec![]),
+        ("desktop", crate::i18n::text("桌面", "Desktop"), dirs::desktop_dir as fn() -> Option<PathBuf>, vec!["explorer.exe"]),
+        ("documents", crate::i18n::text("文档", "Documents"), dirs::document_dir as fn() -> Option<PathBuf>, vec![]),
+        ("downloads", crate::i18n::text("下载", "Downloads"), dirs::download_dir as fn() -> Option<PathBuf>, vec![]),
+        ("pictures", crate::i18n::text("图片", "Pictures"), dirs::picture_dir as fn() -> Option<PathBuf>, vec![]),
+        ("videos", crate::i18n::text("视频", "Videos"), dirs::video_dir as fn() -> Option<PathBuf>, vec![]),
     ];
 
     for (id, name, getter, processes) in system_folders {
@@ -101,7 +101,7 @@ pub fn get_large_folders() -> Result<Vec<LargeFolder>, String> {
             let is_junc = if exists { utils::is_junction(&path) } else { false };
             folders.push(LargeFolder {
                 id: template.id.clone(),
-                display_name: template.display_name.clone(),
+                display_name: templates::display_name(template).to_owned(),
                 path: expanded, size: 0,
                 folder_type: LargeFolderType::AppData,
                 is_junction: is_junc,
@@ -125,7 +125,7 @@ pub fn get_large_folders() -> Result<Vec<LargeFolder>, String> {
             let is_junc = utils::is_junction(&path);
             folders.push(LargeFolder {
                 id: status.name.clone(),
-                display_name: template.display_name.clone(),
+                display_name: templates::display_name(template).to_owned(),
                 path: status.current_path.clone(), size: 0,
                 folder_type: LargeFolderType::AppData,
                 is_junction: is_junc,
@@ -234,8 +234,9 @@ pub async fn migrate_large_folder(
     app_handle: AppHandle,
 ) -> Result<MigrationResult, String> {
     let source = PathBuf::from(&source_path);
-    if !source.exists() { return Err(format!("源路径不存在: {}", source_path)); }
-    if !source.is_dir() { return Err("源路径必须是一个目录".to_string()); }
+    if !source.exists() { return Err(crate::localized_format!("源路径不存在: {}",
+        "Source path does not exist: {}", source_path)); }
+    if !source.is_dir() { return Err(crate::i18n::text("源路径必须是一个目录", "The source path must be a folder").to_string()); }
 
     let folder_name = source
         .file_name()
@@ -263,7 +264,8 @@ pub async fn migrate_large_folder(
             folder_name, source_path, target_dir, &cancel_flag, &handle,
             MigrationRecordType::LargeFolder, force, confirmed,
         )
-    }).await.map_err(|e| format!("迁移线程异常: {}", e))?;
+    }).await.map_err(|e| crate::localized_format!("迁移线程异常: {}",
+        "Migration worker failed: {}", e))?;
 
     result
 }
@@ -310,13 +312,15 @@ pub(crate) fn build_custom_folder_id(path: &str) -> String {
 pub fn add_custom_folder(path: String) -> Result<(), String> {
     let folder_path = PathBuf::from(&path);
     if !folder_path.exists() || !folder_path.is_dir() {
-        return Err(format!("路径不存在或不是文件夹: {}", path));
+        return Err(crate::localized_format!("路径不存在或不是文件夹: {}",
+            "Path does not exist or is not a folder: {}", path));
     }
 
     // 内置优先：命中内置规则时不再重复添加。前端一般会先拦截，这里负责列表
     // 还没加载完时的兑底：文案与前端保持一致，说清楚目录已经在列表里，而不是「不能添加」。
     if let Some(name) = builtin_folder_covering(&path) {
-        return Err(format!("该目录已经在列表里了（内置条目「{}」），无需重复添加", name));
+        return Err(crate::localized_format!("该目录已经在列表里了（内置条目「{}」），无需重复添加",
+            "This folder is already listed under the built-in entry “{}”.", name));
     }
 
     let display_name = folder_path
@@ -329,7 +333,7 @@ pub fn add_custom_folder(path: String) -> Result<(), String> {
     let storage_path = utils::custom_folders_path(&ensure_data_dir());
     let mut custom = data_dir::load_custom_folders(&storage_path);
     if custom.iter().any(|c| c.path.to_lowercase() == path.to_lowercase()) {
-        return Err("该文件夹已在列表中".to_string());
+        return Err(crate::i18n::text("该文件夹已在列表中", "This folder is already in the list").to_string());
     }
 
     custom.push(CustomFolderEntry { id, path, display_name });
@@ -344,7 +348,7 @@ pub fn remove_custom_folder(id: String) -> Result<(), String> {
     let before = custom.len();
     custom.retain(|c| c.id != id);
     if custom.len() == before {
-        return Err("未找到该自定义文件夹".to_string());
+        return Err(crate::i18n::text("未找到该自定义文件夹", "Custom folder not found").to_string());
     }
     data_dir::save_custom_folders(&storage_path, &custom)
 }
@@ -362,22 +366,23 @@ pub async fn restore_large_folder(
         let junction = PathBuf::from(&junction_path);
 
         if !utils::is_junction(&junction) {
-            return Err("该路径不是一个符号链接，无法恢复".to_string());
+            return Err(crate::i18n::text("该路径不是一个符号链接，无法恢复", "The path is not a directory link and cannot be restored").to_string());
         }
 
         let target_path = match utils::get_junction_target(&junction) {
             Some(target) => PathBuf::from(target),
-            None => return Err("无法读取符号链接的目标路径".to_string()),
+            None => return Err(crate::i18n::text("无法读取符号链接的目标路径", "Could not read the link destination").to_string()),
         };
 
         if !target_path.exists() {
-            return Err(format!("目标路径不存在: {}", target_path.to_string_lossy()));
+            return Err(crate::localized_format!("目标路径不存在: {}",
+                "Destination path does not exist: {}", target_path.to_string_lossy()));
         }
         if crate::storage::history::is_empty_directory(&target_path)? {
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "目标目录为空，没有可恢复的数据：{}\n\n未创建原目录，请先确认该文件夹是否已被卸载或手动清理。",
+                message: crate::localized_format!("目标目录为空，没有可恢复的数据：{}\n\n未创建原目录，请先确认该文件夹是否已被卸载或手动清理。",
+                        "The destination folder is empty. No data can be restored from {}.\n\nThe original folder was not created. Check whether this folder was uninstalled or cleared manually.",
                     target_path.display()
                 ),
                 new_path: None,
@@ -400,11 +405,12 @@ pub async fn restore_large_folder(
             restore_large_folder_inner(&junction, &target_path_str, &handle)
         })
         .await
-        .map_err(|e| format!("恢复线程异常: {}", e))?
+        .map_err(|e| crate::localized_format!("恢复线程异常: {}",
+            "Restore worker failed: {}", e))?
     }
 
     #[cfg(not(windows))]
-    { Err("此功能仅支持 Windows 系统".to_string()) }
+    { Err(crate::i18n::text("此功能仅支持 Windows 系统", "This feature is available only on Windows").to_string()) }
 }
 
 /// 恢复大文件夹的内部逻辑（在后台线程中执行）
@@ -430,8 +436,8 @@ fn restore_large_folder_inner(
         eprintln!("警告: 更新迁移记录状态失败: {}", e);
     }
 
-    let mut message = format!(
-        "恢复成功！文件夹已从 {} 移回 {}（{}）",
+    let mut message = crate::localized_format!("恢复成功！文件夹已从 {} 移回 {}（{}）",
+            "Restored folder from {} to {} ({})",
         target_str,
         junction_str,
         crate::migration::format_bytes(restore_result.restored_size)
@@ -463,8 +469,8 @@ pub fn restore_large_folder_by_history(
         if !utils::is_junction(&junction_path) {
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "原路径 {} 不是目录联接，拒绝恢复以保护数据安全。",
+                message: crate::localized_format!("原路径 {} 不是目录联接，拒绝恢复以保护数据安全。",
+                        "Original path {} is not a junction. Restore stopped to protect your data.",
                     record.original_path
                 ),
                 new_path: None,
@@ -474,15 +480,16 @@ pub fn restore_large_folder_by_history(
         if !target_path.exists() {
             return Ok(MigrationResult {
                 success: false,
-                message: format!("目标路径不存在: {}，可能已被手动删除", record.target_path),
+                message: crate::localized_format!("目标路径不存在: {}，可能已被手动删除",
+                    "Destination does not exist: {}. It may have been deleted manually.", record.target_path),
                 new_path: None,
             });
         }
         if crate::storage::history::is_empty_directory(&target_path)? {
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "目标目录为空，没有可恢复的数据：{}\n\n未创建原目录，请先确认该文件夹是否已被卸载或手动清理。",
+                message: crate::localized_format!("目标目录为空，没有可恢复的数据：{}\n\n未创建原目录，请先确认该文件夹是否已被卸载或手动清理。",
+                        "The destination folder is empty. No data can be restored from {}.\n\nThe original folder was not created. Check whether this folder was uninstalled or cleared manually.",
                     target_path.display()
                 ),
                 new_path: None,
@@ -513,10 +520,10 @@ pub fn restore_large_folder_by_history(
             if !running.is_empty() {
                 return Ok(MigrationResult {
                     success: false,
-                    message: format!(
-                        "检测到以下程序正在运行，请关闭后重试：\n{}\n\n\
+                    message: crate::localized_format!("检测到以下程序正在运行，请关闭后重试：\n{}\n\n\
                          恢复前必须关闭相关程序，否则文件移动可能失败并导致数据损坏。",
-                        running.join("、")
+                            "The following processes are running. Close them and try again:\n{}\n\nFiles may fail to move or become corrupted if these processes remain open during restore.",
+                        running.join(crate::i18n::text("、", ", "))
                     ),
                     new_path: None,
                 });
@@ -537,8 +544,8 @@ pub fn restore_large_folder_by_history(
             eprintln!("警告: 更新大文件夹恢复记录状态失败: {}", e);
         }
 
-        let mut message = format!(
-            "恢复成功！文件夹已从 {} 移回 {}（{}）",
+        let mut message = crate::localized_format!("恢复成功！文件夹已从 {} 移回 {}（{}）",
+                "Restored folder from {} to {} ({})",
             record.target_path,
             record.original_path,
             crate::migration::format_bytes(restore_result.restored_size)
@@ -558,7 +565,7 @@ pub fn restore_large_folder_by_history(
     {
         Ok(MigrationResult {
             success: false,
-            message: "恢复功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("恢复功能仅支持 Windows 系统", "Restore is available only on Windows").to_string(),
             new_path: None,
         })
     }

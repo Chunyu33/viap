@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 应用迁移页面
 // 实现完整的迁移流程：目录选择 -> 进程检测 -> 文件复制 -> 创建链接
 // 支持真实进度上报和取消操作
@@ -174,15 +175,15 @@ async function resolveMigrationTarget(
   showTargetPicker: (defaultPath: string, itemName: string) => Promise<'default' | 'custom' | null>,
 ): Promise<string | null> {
   if (defaultPath) {
-    const action = await showTargetPicker(defaultPath, `应用 "${appName}" 将迁移到此目录`);
+    const action = await showTargetPicker(defaultPath, uiText("应用 \"{0}\" 将迁移到此目录", appName));
     if (action === 'default') return defaultPath;
     if (action === null) return null;
     // action === 'custom' → 继续往下打开文件夹选择器
   } else {
     // 无有效默认路径，引导前往设置
     const goSettings = await confirm(
-      '未设置默认迁移目录。\n\n是否前往设置页进行配置？',
-      { title: '未配置迁移目录', kind: 'info', okLabel: '前往设置', cancelLabel: '取消' },
+      uiText("未设置默认迁移目录。\n\n是否前往设置页进行配置？"),
+      { title: uiText("未配置迁移目录"), kind: 'info', okLabel: uiText("前往设置"), cancelLabel: uiText("取消") },
     );
     if (goSettings) {
       navigateToSettings?.('settings');
@@ -194,7 +195,7 @@ async function resolveMigrationTarget(
   const targetDir = await open({
     directory: true,
     multiple: false,
-    title: `选择迁移目录文件夹 - ${appName}`,
+    title: uiText("选择迁移目录文件夹 - {0}", appName),
   });
   return targetDir as string | null;
 }
@@ -339,7 +340,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     try {
       await invoke('open_folder', { path: app.install_location });
     } catch (error) {
-      showToast(`打开目录失败：${error}`, 'error');
+      showToast(uiText("打开目录失败：{0}", error), 'error');
     }
   }
 
@@ -366,13 +367,13 @@ export default function AppMigration({ visible }: { visible: boolean }) {
 
       if (leftovers.length === 0) {
         setCleanupModalOpen(false);
-        showToast(`${app.display_name} 未检测到残留`, 'success');
+        showToast(uiText("{0} 未检测到残留", app.display_name), 'success');
         await handleRefresh();
       }
     } catch (error) {
       setScanningResidue(false);
       setCleanupModalOpen(false);
-      showToast(`残留扫描失败: ${error}`, 'error');
+      showToast(uiText("残留扫描失败: {0}", error), 'error');
     }
   }
 
@@ -523,7 +524,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         hasSnapshotPreview = true;
         if (showScanDebugRef.current) {
           setDebugUpdateState('checking');
-          setDebugUpdateMessage('已显示缓存快照，正在后台校验应用列表...');
+          setDebugUpdateMessage(uiText("已显示缓存快照，正在后台校验应用列表..."));
         }
         const sorted = [...newApps].sort((a, b) =>
           a.display_name.toLowerCase().localeCompare(b.display_name.toLowerCase())
@@ -611,10 +612,10 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       if (showScanDebugRef.current && previousApps.length > 0) {
         if (previousFingerprint !== nextFingerprint) {
           setDebugUpdateState('updated');
-          setDebugUpdateMessage(`后台校验完成，列表已更新：${previousApps.length} → ${mergedResult.length}`);
+          setDebugUpdateMessage(uiText("后台校验完成，列表已更新：{0} → {1}", previousApps.length, mergedResult.length));
         } else {
           setDebugUpdateState('synced');
-          setDebugUpdateMessage('后台校验完成，缓存与当前扫描一致');
+          setDebugUpdateMessage(uiText("后台校验完成，缓存与当前扫描一致"));
         }
       }
       storeApi.setState({ apps: mergedResult });
@@ -626,7 +627,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       setAppsLoading(false);
       // 大小由后台线程通过 sizes 事件推送，sizes_done 到来时清理 listener
     } catch (error) {
-      logger.error('流式扫描失败:', error);
+      logger.error(uiText("流式扫描失败:"), error);
       scanUnlistenRef.current?.();
       scanUnlistenRef.current = null;
       try {
@@ -664,7 +665,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       setAppMigrationRecords(appRecords);
       setMigratedPaths(appRecords.map(record => record.original_path));
     } catch (error) {
-      logger.error('获取应用迁移记录失败:', error);
+      logger.error(uiText("获取应用迁移记录失败:"), error);
       setAppMigrationRecords([]);
       setMigratedPaths([]);
     }
@@ -709,7 +710,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
 
       startTransition(() => setSizeMap(refreshSizeMap));
     } catch (error) {
-      logger.error('刷新应用列表失败:', error);
+      logger.error(uiText("刷新应用列表失败:"), error);
     }
     await fetchAppMigrationRecords();
   }
@@ -741,7 +742,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       await fetchInstalledApps({ useSnapshot: false, forceRefresh: true });
       await fetchAppMigrationRecords();
     } catch (error) {
-      logger.error('刷新应用列表失败:', error);
+      logger.error(uiText("刷新应用列表失败:"), error);
     } finally {
       setRefreshing(false);
     }
@@ -754,7 +755,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     );
 
     if (!record) {
-      showToast('未找到该应用的迁移记录，无法执行还原', 'error');
+      showToast(uiText("未找到该应用的迁移记录，无法执行还原"), 'error');
       return;
     }
 
@@ -774,7 +775,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           }
         });
       } catch (error) {
-        logger.error('注册恢复进度监听失败:', error);
+        logger.error(uiText("注册恢复进度监听失败:"), error);
       }
 
       const result = await invoke<MigrationResult>('restore_app', {
@@ -782,13 +783,13 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       });
 
       if (result.success) {
-        showToast(`${app.display_name} 已成功还原`, 'success');
+        showToast(uiText("{0} 已成功还原", app.display_name), 'success');
         await handleRefresh();
       } else {
-        showToast(result.message || '还原失败', 'error');
+        showToast(result.message || uiText("还原失败"), 'error');
       }
     } catch (error) {
-      showToast(`还原失败: ${error}`, 'error');
+      showToast(uiText("还原失败: {0}", error), 'error');
     } finally {
       setRestoreProgressMap(prev => {
         const next = { ...prev };
@@ -832,8 +833,8 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         setForceRmPreviewOpen(false);
         showToast(result.message, 'success');
         const confirmScan = await confirm(
-          `${app.display_name} 强制删除完成。\n\n是否扫描残留文件？`,
-          { title: '扫描残留', kind: 'warning', okLabel: '开始扫描', cancelLabel: '稍后再说' }
+          uiText("{0} 强制删除完成。\n\n是否扫描残留文件？", app.display_name),
+          { title: uiText("扫描残留"), kind: 'warning', okLabel: uiText("开始扫描"), cancelLabel: uiText("稍后再说") }
         );
         if (confirmScan) {
           await handleScanResidue(app);
@@ -841,10 +842,10 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           await handleRefresh();
         }
       } else {
-        showToast(result.message || '强制删除失败', 'error');
+        showToast(result.message || uiText("强制删除失败"), 'error');
       }
     } catch (error) {
-      showToast(`强制删除失败: ${error}`, 'error');
+      showToast(uiText("强制删除失败: {0}", error), 'error');
     } finally {
       setForceRmLoading(false);
       setUninstallingKey(null);
@@ -876,10 +877,10 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         });
         if (result.success) {
           lastUninstallFreedRef.current = result.freed_bytes ?? 0;
-          showToast(`${app.display_name} 已删除（目录为空）`, 'success');
+          showToast(uiText("{0} 已删除（目录为空）", app.display_name), 'success');
           await handleRefresh();
         } else {
-          showToast(result.message || '删除失败', 'error');
+          showToast(result.message || uiText("删除失败"), 'error');
         }
         return false;
       }
@@ -892,7 +893,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       // 预览弹窗仍属于卸载流程，直到用户取消或确认删除前都保持全局操作锁。
       return true;
     } catch (error) {
-      showToast(`预览安装目录失败: ${error}`, 'error');
+      showToast(uiText("预览安装目录失败: {0}", error), 'error');
       return false;
     }
   }
@@ -929,7 +930,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       });
     } catch (error) {
       // 快照失败不影响卸载本身，只是报告里没有对比数据
-      logger.error('采集卸载快照失败:', error);
+      logger.error(uiText("采集卸载快照失败:"), error);
     }
   }
 
@@ -944,7 +945,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     try {
       snapshotDiff = await invoke<UninstallSnapshotDiff>('diff_uninstall_snapshot');
     } catch (error) {
-      logger.error('对比卸载快照失败:', error);
+      logger.error(uiText("对比卸载快照失败:"), error);
     }
 
     setReportData({
@@ -974,10 +975,10 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         appName: app.display_name,
       });
       if (result.killed > 0) {
-        showToast(`已结束 ${result.killed} 个进程`, 'success');
+        showToast(uiText("已结束 {0} 个进程", result.killed), 'success');
       }
       if (result.failed.length > 0) {
-        showToast(`部分进程未能结束：${result.failed.join('、')}`, 'error');
+        showToast(uiText("部分进程未能结束：{0}", result.failed.join(uiText("、"))), 'error');
       }
       const remaining = await invoke<AppProcessInfo[]>('list_app_processes', {
         installLocation: app.install_location,
@@ -985,7 +986,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       });
       setForceRmProcesses(remaining);
     } catch (error) {
-      showToast(`结束进程失败: ${error}`, 'error');
+      showToast(uiText("结束进程失败: {0}", error), 'error');
     } finally {
       setKillingProcesses(false);
     }
@@ -995,7 +996,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
   async function handleUninstall(app: InstalledApp) {
     // 兜底防护：Viap 自身不可卸载
     if (isViapSelf(app)) {
-      showToast('Viap 自身不可卸载', 'error');
+      showToast(uiText("Viap 自身不可卸载"), 'error');
       return;
     }
 
@@ -1028,8 +1029,8 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       // 卸载程序不可用（损坏/缺失）→ 走强制删除流程
       if (previewFailed || previewCommands.length === 0) {
         const forceConfirm = await confirm(
-          `${app.display_name} 的卸载程序不可用（可能已损坏或被删除）。\n\n是否执行强制删除？将直接移除安装目录和注册表项。`,
-          { title: '强制删除', kind: 'warning', okLabel: '强制删除', cancelLabel: '取消' }
+          uiText("{0} 的卸载程序不可用（可能已损坏或被删除）。\n\n是否执行强制删除？将直接移除安装目录和注册表项。", app.display_name),
+          { title: uiText("强制删除"), kind: 'warning', okLabel: uiText("强制删除"), cancelLabel: uiText("取消") }
         );
         if (!forceConfirm) return;
         keepUninstallLock = await forceRemoveApp(app, useRecycleBin);
@@ -1037,11 +1038,11 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       }
 
       // 正常卸载流程
-      const commandLines = `\n\n即将执行的卸载命令：\n${previewCommands.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}`;
+      const commandLines = uiText("\n\n即将执行的卸载命令：\n{0}", previewCommands.map((c, i) => `  ${i + 1}. ${c}`).join('\n'));
 
       const confirmed = await confirm(
-        `即将启动 ${app.display_name} 的卸载程序。\n\n此操作可能删除应用及其相关组件，是否继续？${commandLines}`,
-        { title: '确认强力卸载', kind: 'warning', okLabel: '继续卸载', cancelLabel: '取消' }
+        uiText("即将启动 {0} 的卸载程序。\n\n此操作可能删除应用及其相关组件，是否继续？{1}", app.display_name, commandLines),
+        { title: uiText("确认强力卸载"), kind: 'warning', okLabel: uiText("继续卸载"), cancelLabel: uiText("取消") }
       );
       if (!confirmed) return;
 
@@ -1059,15 +1060,15 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       });
 
       if (result.success) {
-        showToast(result.message || `${app.display_name} 卸载流程已完成`, 'success');
+        showToast(result.message || uiText("{0} 卸载流程已完成", app.display_name), 'success');
 
         const confirmScan = await confirm(
-          `${app.display_name} 卸载流程已结束。\n\n是否现在开始残留扫描？（建议在卸载向导完全关闭后执行）`,
+          uiText("{0} 卸载流程已结束。\n\n是否现在开始残留扫描？（建议在卸载向导完全关闭后执行）", app.display_name),
           {
-            title: '手动确认残留扫描',
+            title: uiText("手动确认残留扫描"),
             kind: 'warning',
-            okLabel: '开始扫描',
-            cancelLabel: '稍后再说',
+            okLabel: uiText("开始扫描"),
+            cancelLabel: uiText("稍后再说"),
           }
         );
 
@@ -1077,22 +1078,22 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           await handleRefresh();
         }
       } else {
-        showToast(result.message || '启动卸载失败', 'error');
+        showToast(result.message || uiText("启动卸载失败"), 'error');
       }
     } catch (error) {
       const errStr = String(error);
       // 卸载命令已执行但注册表仍检测到应用（卸载向导未确认完成）
       // 或所有卸载命令均执行失败 → 引导用户转用强制删除
-      if (errStr.includes('仍检测到应用存在') || errStr.includes('卸载命令执行失败')) {
+      if (errStr.includes(uiText("仍检测到应用存在")) || errStr.includes(uiText("卸载命令执行失败"))) {
         const forceConfirm = await confirm(
-          `${app.display_name} 卸载未完成。\n\n${errStr}\n\n是否转用强制删除？将直接移除安装目录和注册表项。`,
-          { title: '卸载未完成', kind: 'warning', okLabel: '强制删除', cancelLabel: '取消' }
+          uiText("{0} 卸载未完成。\n\n{1}\n\n是否转用强制删除？将直接移除安装目录和注册表项。", app.display_name, errStr),
+          { title: uiText("卸载未完成"), kind: 'warning', okLabel: uiText("强制删除"), cancelLabel: uiText("取消") }
         );
         if (forceConfirm) {
           keepUninstallLock = await forceRemoveApp(app, useRecycleBin);
         }
       } else {
-        showToast(`卸载未完成：${error}`, 'error');
+        showToast(uiText("卸载未完成：{0}", error), 'error');
       }
     } finally {
       if (!keepUninstallLock) {
@@ -1119,7 +1120,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       .map((item) => item.path);
 
     if (selectedPaths.length === 0) {
-      showToast('请至少选择一项残留再进行清理', 'error');
+      showToast(uiText("请至少选择一项残留再进行清理"), 'error');
       return;
     }
 
@@ -1132,9 +1133,9 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       });
 
       if (result.success) {
-        showToast('清理成功', 'success');
+        showToast(uiText("清理成功"), 'success');
       } else {
-        showToast(result.message || '部分项目清理失败，请重试', 'error');
+        showToast(result.message || uiText("部分项目清理失败，请重试"), 'error');
       }
 
       // 清理是卸载流程的最后一站：在这里给出前后对比报告
@@ -1148,7 +1149,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       setCleanupTargetPublisher(null);
       await handleRefresh();
     } catch (error) {
-      showToast(`执行清理失败: ${error}`, 'error');
+      showToast(uiText("执行清理失败: {0}", error), 'error');
     } finally {
       setCleanupLoading(false);
     }
@@ -1178,7 +1179,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
   async function handleMigrate(app: InstalledApp) {
     // 兜底防护：Viap 自身不可迁移
     if (isViapSelf(app)) {
-      showToast('Viap 自身不可迁移', 'error');
+      showToast(uiText("Viap 自身不可迁移"), 'error');
       return;
     }
 
@@ -1226,7 +1227,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       await startCopyPhase(app, targetDir as string, localConfirmedWarning);
     } catch (error) {
       setMigrationStep('error');
-      setMigrationMessage(`检测进程锁失败: ${error}`);
+      setMigrationMessage(uiText("检测进程锁失败: {0}", error));
     }
   }
 
@@ -1275,7 +1276,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         setMigrationMessage(data.message);
       });
     } catch (error) {
-      logger.error('注册进度监听失败:', error);
+      logger.error(uiText("注册进度监听失败:"), error);
     }
 
     // 执行迁移（Rust 后端会在复制过程中推送进度事件）
@@ -1292,16 +1293,16 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       // 目标路径已有残留目录 → 询问用户是否覆盖，避免内部状态码进入弹窗。
       if (!result.success && targetConflict) {
         const promptMsg = targetConflict.isRetry
-          ? `目标位置已存在同名目录：\n${targetConflict.existingPath}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？`
-          : `目标路径已存在同名目录：\n${targetConflict.existingPath}\n\n覆盖将删除该目录后重新迁移，是否继续？`;
+          ? uiText("目标位置已存在同名目录：\n{0}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath)
+          : uiText("目标路径已存在同名目录：\n{0}\n\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath);
         const overwrite = await confirm(
           promptMsg,
-          { title: '目标目录已存在', kind: 'warning', okLabel: '覆盖并迁移', cancelLabel: '取消' }
+          { title: uiText("目标目录已存在"), kind: 'warning', okLabel: uiText("覆盖并迁移"), cancelLabel: uiText("取消") }
         );
         if (!overwrite) {
           if (unlisten) unlisten();
           setMigrationStep('error');
-          setMigrationMessage('用户取消了迁移（目标路径已存在残留目录）');
+          setMigrationMessage(uiText("用户取消了迁移（目标路径已存在残留目录）"));
           return;
         }
         // 用户确认覆盖，使用 force_overwrite 重试
@@ -1320,9 +1321,9 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         if (unlisten) unlisten();
         setMigrationStep('error');
         setMigrationMessage(
-          `检测到原路径仍是指向目标盘的链接，无法覆盖迁移。\n\n` +
-          `请先前往「迁移记录」页面恢复该应用，再重新迁移。\n\n` +
-          `目标位置：${targetPath}`
+          uiText("检测到原路径仍是指向目标盘的链接，无法覆盖迁移。\n\n") +
+          uiText("请先前往「迁移记录」页面恢复该应用，再重新迁移。\n\n") +
+          uiText("目标位置：{0}", targetPath)
         );
         return;
       }
@@ -1332,21 +1333,21 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       if (!result.success && result.message.startsWith('REQUIRES_WARNING_CONFIRM:')) {
         if (unlisten) unlisten();
         setMigrationStep('error');
-        setMigrationMessage('迁移被拒绝：高风险目录需通过正常流程确认，请重新操作。');
+        setMigrationMessage(uiText("迁移被拒绝：高风险目录需通过正常流程确认，请重新操作。"));
         return;
       }
 
       // 后端步骤 0.5 检测到进程占用（比前端 check_process_locks 更准确，
       // 能检测到 Language Server、IntelliCode 等后台子进程）
       // 解析进程名列表，走与前端步骤 2 相同的进程占用提示 UI
-      if (!result.success && result.message.includes('检测到以下程序正在运行')) {
+      if (!result.success && result.message.includes(uiText("检测到以下程序正在运行"))) {
         if (unlisten) unlisten();
         // 后端消息格式：'检测到以下程序正在运行，请关闭后重试：\nProc1.exe、Proc2.exe'
         const lines = result.message.split('\n');
-        const processLine = lines.find(l => !l.includes('检测到以下程序') && l.trim().length > 0);
+        const processLine = lines.find(l => !l.includes(uiText("检测到以下程序")) && l.trim().length > 0);
         const processes = processLine
-          ? processLine.split('、').map(p => p.trim()).filter(Boolean)
-          : ['（未知进程）'];
+          ? processLine.split(uiText("、")).map(p => p.trim()).filter(Boolean)
+          : [uiText("（未知进程）")];
         setLockedProcesses(processes);
         setMigrationStep('checking');
         return;
@@ -1359,7 +1360,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         setMigrationStep('success');
         setMigrationProgress(100);
         setMigrationMessage(result.message);
-        showToast('迁移成功！', 'success');
+        showToast(uiText("迁移成功！"), 'success');
         await handleRefresh();
       } else {
         setMigrationStep('error');
@@ -1371,9 +1372,9 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       // 区分用户取消和真实错误
       const errStr = String(error);
       setMigrationMessage(
-        errStr.includes('用户取消了迁移')
-          ? '迁移已被取消'
-          : `迁移过程中发生错误: ${error}`
+        errStr.includes(uiText("用户取消了迁移"))
+          ? uiText("迁移已被取消")
+          : uiText("迁移过程中发生错误: {0}", error)
       );
     }
   }
@@ -1386,11 +1387,11 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       return;
     }
     // 迁移进行中：通知后端取消
-    setMigrationMessage('正在取消迁移，请稍候...');
+    setMigrationMessage(uiText("正在取消迁移，请稍候..."));
     try {
       await invoke('cancel_migration');
     } catch (error) {
-      logger.error('取消迁移失败:', error);
+      logger.error(uiText("取消迁移失败:"), error);
     }
   }
 
@@ -1421,8 +1422,8 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     }
 
     const confirmed = await confirm(
-      '确定要取消当前迁移吗？\n\n已复制的文件将被清理，操作不可撤销。',
-      { title: '取消迁移', kind: 'warning', okLabel: '取消迁移', cancelLabel: '继续迁移' }
+      uiText("确定要取消当前迁移吗？\n\n已复制的文件将被清理，操作不可撤销。"),
+      { title: uiText("取消迁移"), kind: 'warning', okLabel: uiText("取消迁移"), cancelLabel: uiText("继续迁移") }
     );
     if (!confirmed) return;
 
@@ -1430,7 +1431,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     try {
       await invoke('cancel_migration');
     } catch (error) {
-      logger.error('取消迁移失败:', error);
+      logger.error(uiText("取消迁移失败:"), error);
     }
     // 直接关闭弹窗，后端会自动回滚已复制内容
     handleCloseMigrationModal();
@@ -1487,7 +1488,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     if (selectedApps.length === 0) return;
 
     const defaultTarget = loadAppDefaultTarget();
-    const targetDir = await resolveMigrationTarget(defaultTarget, '批量迁移', setActiveTab, showTargetPicker);
+    const targetDir = await resolveMigrationTarget(defaultTarget, uiText("批量迁移"), setActiveTab, showTargetPicker);
     if (!targetDir) return;
 
     // 确认框要回答三个问题：搬多少、目标盘够不够、哪些会因为高风险被跳过。
@@ -1501,15 +1502,15 @@ export default function AppMigration({ visible }: { visible: boolean }) {
 
     const confirmed = await confirm(
       buildBatchConfirmMessage({
-        noun: '个应用',
+        noun: uiText("个应用"),
         count: selectedApps.length,
         targetDir,
         totalBytes,
         freeBytes,
         riskyCount,
-        extraWarning: '每个应用会迁移到目标目录下独立的子目录中。',
+        extraWarning: uiText("每个应用会迁移到目标目录下独立的子目录中。"),
       }),
-      { title: '确认批量迁移', kind: 'warning', okLabel: '开始迁移', cancelLabel: '取消' },
+      { title: uiText("确认批量迁移"), kind: 'warning', okLabel: uiText("开始迁移"), cancelLabel: uiText("取消") },
     );
     if (!confirmed) return;
 
@@ -1522,7 +1523,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     // 打开进度弹窗（复用单个迁移的 MigrationModal）
     setMigrationModalOpen(true);
     setMigrationStep('counting');
-    setMigrationMessage('准备开始批量迁移...');
+    setMigrationMessage(uiText("准备开始批量迁移..."));
     setMigrationProgress(0);
     setLockedProcesses([]);
 
@@ -1542,7 +1543,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         setMigrationMessage(data.message);
       });
     } catch (error) {
-      logger.error('注册批量进度监听失败:', error);
+      logger.error(uiText("注册批量进度监听失败:"), error);
     }
 
     // 逐项结果：批量里不能用 toast 报错（toast 只有单槽位，连续失败会互相覆盖），
@@ -1559,7 +1560,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       setMigratingApp(app);
       setMigrationStep('checking');
       setMigrationProgress(0);
-      setMigrationMessage(`正在处理 (${i + 1}/${selectedApps.length})...`);
+      setMigrationMessage(uiText("正在处理 ({0}/{1})...", i + 1, selectedApps.length));
 
       try {
         // BLOCKED 前端拦截（后端 migration.rs 也有兜底防线）
@@ -1575,7 +1576,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           results.push({
             name: app.display_name,
             status: 'skipped',
-            reason: `位于「${warningInfo.category}」(${warningInfo.label})，需单独迁移并确认风险`,
+            reason: uiText("位于「{0}」({1})，需单独迁移并确认风险", warningInfo.category, warningInfo.label),
           });
           continue;
         }
@@ -1590,16 +1591,16 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         });
 
         // 后端步骤 0.5 检测到进程占用 → 暂停批量等待用户介入
-        if (!result.success && result.message.includes('检测到以下程序正在运行')) {
+        if (!result.success && result.message.includes(uiText("检测到以下程序正在运行"))) {
           const lines = result.message.split('\n');
-          const processLine = lines.find(l => !l.includes('检测到以下程序') && l.trim().length > 0);
+          const processLine = lines.find(l => !l.includes(uiText("检测到以下程序")) && l.trim().length > 0);
           const processes = processLine
-            ? processLine.split('、').map(p => p.trim()).filter(Boolean)
-            : ['（未知进程）'];
+            ? processLine.split(uiText("、")).map(p => p.trim()).filter(Boolean)
+            : [uiText("（未知进程）")];
 
           setLockedProcesses(processes);
           setMigrationStep('checking');
-          setMigrationMessage(`${app.display_name} 有进程占用，请处理后选择继续或跳过`);
+          setMigrationMessage(uiText("{0} 有进程占用，请处理后选择继续或跳过", app.display_name));
 
           setBatchWaitingProcessLock(true);
           const shouldContinue = await new Promise<boolean>((resolve) => {
@@ -1618,7 +1619,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           results.push({
             name: app.display_name,
             status: 'skipped',
-            reason: '有程序占用该目录，已跳过',
+            reason: uiText("有程序占用该目录，已跳过"),
           });
           continue;
         }
@@ -1627,17 +1628,17 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         const targetConflict = parseTargetExistsConflict(result.message);
         if (!result.success && targetConflict) {
           if (batchCancelledRef.current) {
-            results.push({ name: app.display_name, status: 'failed', reason: '批量已停止' });
+            results.push({ name: app.display_name, status: 'failed', reason: uiText("批量已停止") });
             continue;
           }
           const promptMsg = targetConflict.isRetry
-            ? `${app.display_name} 的目标位置已存在同名目录：\n${targetConflict.existingPath}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？`
-            : `${app.display_name} 的目标路径已存在：\n${targetConflict.existingPath}\n\n覆盖将删除该目录后重新迁移，是否继续？`;
+            ? uiText("{0} 的目标位置已存在同名目录：\n{1}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", app.display_name, targetConflict.existingPath)
+            : uiText("{0} 的目标路径已存在：\n{1}\n\n覆盖将删除该目录后重新迁移，是否继续？", app.display_name, targetConflict.existingPath);
           const overwrite = await confirm(promptMsg, {
-            title: '目标目录已存在',
+            title: uiText("目标目录已存在"),
             kind: 'warning',
-            okLabel: '覆盖并迁移',
-            cancelLabel: '跳过',
+            okLabel: uiText("覆盖并迁移"),
+            cancelLabel: uiText("跳过"),
           });
           if (overwrite) {
             result = await invoke<MigrationResult>('migrate_app', {
@@ -1651,7 +1652,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
             results.push({
               name: app.display_name,
               status: 'skipped',
-              reason: '目标目录已存在，未覆盖',
+              reason: uiText("目标目录已存在，未覆盖"),
             });
             continue;
           }
@@ -1662,7 +1663,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           results.push({
             name: app.display_name,
             status: 'failed',
-            reason: '原路径仍是目录链接，请先在迁移记录中恢复后重试',
+            reason: uiText("原路径仍是目录链接，请先在迁移记录中恢复后重试"),
           });
           continue;
         }
@@ -1683,7 +1684,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
           name: app.display_name,
           status: 'failed',
           // 用户主动取消不算异常，如实标注即可
-          reason: errStr.includes('用户取消了迁移') ? '迁移被取消' : errStr,
+          reason: errStr.includes(uiText("用户取消了迁移")) ? uiText("迁移被取消") : errStr,
         });
       }
     }
@@ -1699,10 +1700,10 @@ export default function AppMigration({ visible }: { visible: boolean }) {
 
     const successCount = results.filter((item) => item.status === 'success').length;
     if (results.length === 0) {
-      showToast('批量迁移已停止，没有开始任何项目', 'info');
+      showToast(uiText("批量迁移已停止，没有开始任何项目"), 'info');
     } else if (successCount === results.length) {
       // 全部成功时没必要再弹清单，一个 toast 就够
-      showToast(`批量迁移完成：${successCount} 个全部成功`, 'success');
+      showToast(uiText("批量迁移完成：{0} 个全部成功", successCount), 'success');
     } else {
       setBatchReport({ items: results, cancelled: batchCancelledRef.current });
       setBatchReportVisible(true);
@@ -1764,7 +1765,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
                 boxShadow: 'var(--shadow-sm)',
                 backdropFilter: 'blur(8px)',
               }}
-              title={debugCollapsed ? '展开扫描耗时' : '折叠扫描耗时'}
+              title={debugCollapsed ? uiText("展开扫描耗时") : uiText("折叠扫描耗时")}
             >
               <Activity className="h-3.5 w-3.5" />
             </button>
@@ -1798,7 +1799,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
                         color: debugUpdateState === 'updated' ? 'var(--color-success)' : 'var(--text-tertiary)',
                       }}
                     >
-                      {debugUpdateState === 'checking' ? '校验中' : debugUpdateState === 'updated' ? '已更新' : '已同步'}
+                      {debugUpdateState === 'checking' ? uiText("校验中") : debugUpdateState === 'updated' ? uiText("已更新") : uiText("已同步")}
                     </span>
                   )}
                 </div>
@@ -1848,7 +1849,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         step={migrationStep}
         appName={
           batchMigrating && batchProgress.total > 0
-            ? `批量迁移 (${batchProgress.current}/${batchProgress.total}) — ${migratingApp?.display_name || ''}`
+            ? uiText("批量迁移 ({0}/{1}) — {2}", batchProgress.current, batchProgress.total, migratingApp?.display_name || '')
             : migratingApp?.display_name || ''
         }
         message={migrationMessage}
@@ -1874,7 +1875,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       <BatchMigrationReport
         isOpen={batchReportVisible}
         onClose={() => setBatchReportVisible(false)}
-        title="应用迁移"
+        title={uiText("应用迁移")}
         items={batchReport.items}
         cancelled={batchReport.cancelled}
       />
@@ -1929,7 +1930,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
       {pickerDialog && (
         <TargetPickerDialog
           isOpen={pickerDialog.isOpen}
-          title="迁移目录"
+          title={uiText("迁移目录")}
           defaultPath={pickerDialog.defaultPath}
           itemName={pickerDialog.itemName}
           onUseDefault={() => pickerDialog.resolve('default')}

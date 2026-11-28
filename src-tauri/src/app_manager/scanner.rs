@@ -317,11 +317,11 @@ impl AppScanner {
         let disk_scan_policy = DiskScanPolicy::for_scan(use_snapshot);
         let skip_tier3 = all_apps.len() >= EARLY_EXIT_APP_COUNT;
         if !skip_tier3 && disk_scan_policy.has_deferred_mounts() {
-            let deferred_mounts = disk_scan_policy.deferred_mount_labels().join("、");
+            let deferred_mounts = disk_scan_policy.deferred_mount_labels().join(crate::i18n::text("、", ", "));
             let _ = app_handle.emit("scan-notice", ScanNoticeEvent {
                 code: "NON_SYSTEM_DRIVES_SCAN_DEFERRED".to_string(),
-                message: format!(
-                    "机械硬盘冷启动跳过：已暂时跳过 {} 的深度扫描。当前首页先显示注册表、快捷方式和常见软件目录；如需完整识别这些盘中的应用，请点击首页刷新按钮手动刷新。",
+                message: crate::localized_format!("机械硬盘冷启动跳过：已暂时跳过 {} 的深度扫描。当前首页先显示注册表、快捷方式和常见软件目录；如需完整识别这些盘中的应用，请点击首页刷新按钮手动刷新。",
+                        "Skipped the initial deep scan of {} to reduce hard drive startup time. Apps from the registry, shortcuts, and common installation folders are shown. Use Refresh on the Apps page to scan these drives fully.",
                     deferred_mounts
                 ),
             });
@@ -606,7 +606,8 @@ impl AppScanner {
     fn scan_registry_path(&self, hkey: HKEY, base_path: &str, hive_name: &str) -> Result<Vec<InstalledApp>, String> {
         let uninstall_key = RegKey::predef(hkey)
             .open_subkey(base_path)
-            .map_err(|e| format!("打开注册表路径失败 {}: {}", base_path, e))?;
+            .map_err(|e| crate::localized_format!("打开注册表路径失败 {}: {}",
+                "Could not open registry path {}: {}", base_path, e))?;
 
         // 先收集所有子键名（顺序 IO，冷启动时注册表句柄打开比热启动慢 2-3 倍）
         let sub_key_names: Vec<String> = uninstall_key.enum_keys().flatten().collect();
@@ -2402,7 +2403,8 @@ pub fn get_app_size(install_location: String) -> Result<u64, String> {
         // 迁移后路径为目录联接，exists() 跟随重解析点到目标
         // 若目标不可达但联接本身存在，仍允许计算大小（前端的容错逻辑会自动跳过）
         if !dir.exists() && !dir.is_symlink() {
-            return Err(format!("目录不存在: {}", install_location));
+            return Err(crate::localized_format!("目录不存在: {}",
+                "Folder does not exist: {}", install_location));
         }
         if !dir.exists() && dir.is_symlink() {
             return Ok(0); // 联接目标暂时不可达，返回 0
@@ -2420,7 +2422,8 @@ pub fn check_process_locks(source_path: String) -> Result<ProcessLockResult, Str
     let source = Path::new(&source_path);
 
     if !source.exists() {
-        return Err(format!("源路径不存在: {}", source_path));
+        return Err(crate::localized_format!("源路径不存在: {}",
+            "Source path does not exist: {}", source_path));
     }
 
     let mut sys = System::new_all();

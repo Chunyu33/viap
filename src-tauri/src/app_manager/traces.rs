@@ -222,7 +222,7 @@ fn collect_tasks_from_directory(
         output.push(SystemTrace {
             kind: KIND_TASK.to_string(),
             name: format!("\\{}", name),
-            detail: "计划任务：应用卸载后仍可能被定期拉起".to_string(),
+            detail: crate::i18n::text("计划任务：应用卸载后仍可能被定期拉起", "Scheduled task may relaunch the app after uninstall").to_string(),
         });
     }
 }
@@ -255,7 +255,7 @@ fn collect_tasks_from_registry(tokens: &[String], output: &mut Vec<SystemTrace>)
                 output.push(SystemTrace {
                     kind: KIND_TASK.to_string(),
                     name: full_name.clone(),
-                    detail: "计划任务：应用卸载后仍可能被定期拉起".to_string(),
+                    detail: crate::i18n::text("计划任务：应用卸载后仍可能被定期拉起", "Scheduled task may relaunch the app after uninstall").to_string(),
                 });
             }
 

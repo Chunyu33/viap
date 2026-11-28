@@ -133,11 +133,14 @@ pub(crate) fn sanitize_report_slug(app_name: &str) -> String {
 
 fn write_report_at(path: &Path, report: &SavedUninstallReport) -> Result<(), String> {
     let json = serde_json::to_string_pretty(report)
-        .map_err(|error| format!("序列化卸载报告失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("序列化卸载报告失败: {}",
+            "Could not serialize uninstall report: {}", error))?;
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("创建报告目录失败: {}", error))?;
+        fs::create_dir_all(parent).map_err(|error| crate::localized_format!("创建报告目录失败: {}",
+            "Could not create report folder: {}", error))?;
     }
-    fs::write(path, json).map_err(|error| format!("写入卸载报告失败: {}", error))
+    fs::write(path, json).map_err(|error| crate::localized_format!("写入卸载报告失败: {}",
+        "Could not write uninstall report: {}", error))
 }
 
 /// 轮转：只保留最新的 `keep` 份报告（按修改时间），返回删除数量

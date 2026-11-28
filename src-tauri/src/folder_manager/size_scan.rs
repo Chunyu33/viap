@@ -47,7 +47,8 @@ fn spawn_scan(
         .name("large-folder-size-scan".to_string())
         .spawn(move || scan_folders(folders, app_handle, scan_id))
         .map(|_| ())
-        .map_err(|error| format!("启动目录大小扫描失败: {}", error))
+        .map_err(|error| crate::localized_format!("启动目录大小扫描失败: {}",
+            "Could not start folder size scan: {}", error))
 }
 
 fn scan_folders(folders: Vec<LargeFolder>, app_handle: AppHandle, scan_id: Option<String>) {

@@ -130,7 +130,7 @@ pub fn migrate_special_folder(
         let _ = (app_name, source_path, target_dir, cancel_flag, app_handle);
         Ok(MigrationResult {
             success: false,
-            message: "此功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("此功能仅支持 Windows 系统", "This feature is available only on Windows").to_string(),
             new_path: None,
         })
     }
@@ -403,8 +403,8 @@ fn ensure_app_not_running(app_name: &str) -> Result<(), String> {
     if running.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "检测到应用仍在运行，请先关闭后再迁移: {}",
+        Err(crate::localized_format!("检测到应用仍在运行，请先关闭后再迁移: {}",
+                "This app is still running. Close it before migrating: {}",
             running.join(", ")
         ))
     }

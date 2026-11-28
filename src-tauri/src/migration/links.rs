@@ -25,15 +25,15 @@ pub(crate) fn create_directory_link(target: &Path, link: &Path) -> Result<&'stat
         Err(e) => {
             let os_err = e.raw_os_error().unwrap_or(0);
             let reason = if os_err == 1314 || os_err == 5 {
-                format!(
-                    "创建目录链接失败：权限不足（错误码 {}）。\n\n\
+                crate::localized_format!("创建目录链接失败：权限不足（错误码 {}）。\n\n\
                      Junction 和软链接均失败，请以管理员身份运行本程序后重试。",
+                        "Could not create a junction or symbolic link. Insufficient permissions (error {}).\n\nRun Viap as administrator and try again.",
                     os_err
                 )
             } else {
-                format!(
-                    "创建目录链接失败（错误码 {}）：{}\n\n\
+                crate::localized_format!("创建目录链接失败（错误码 {}）：{}\n\n\
                      请以管理员身份运行本程序后重试。",
+                        "Could not create a directory link (error {}): {}\n\nRun Viap as administrator and try again.",
                     os_err, e
                 )
             };
@@ -46,14 +46,16 @@ pub(crate) fn create_directory_link(target: &Path, link: &Path) -> Result<&'stat
 #[cfg(windows)]
 pub(crate) fn remove_directory_link(link: &Path) -> Result<(), String> {
     fs::remove_dir(link)
-        .map_err(|e| format!("清理临时目录链接失败 {}: {}", link.display(), e))
+        .map_err(|e| crate::localized_format!("清理临时目录链接失败 {}: {}",
+            "Could not remove temporary directory link {}: {}", link.display(), e))
 }
 
 /// 在删除源目录前先用临时名称验证链接能力，失败时源目录仍完整保留。
 #[cfg(windows)]
 pub(crate) fn preflight_directory_link(target: &Path, source: &Path) -> Result<(), String> {
     let parent = source.parent()
-        .ok_or_else(|| format!("源目录缺少父目录，无法预检链接: {}", source.display()))?;
+        .ok_or_else(|| crate::localized_format!("源目录缺少父目录，无法预检链接: {}",
+            "Source folder has no parent. Cannot test link creation: {}", source.display()))?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
@@ -62,7 +64,8 @@ pub(crate) fn preflight_directory_link(target: &Path, source: &Path) -> Result<(
     let probe_link = parent.join(probe_name);
 
     if probe_link.exists() || probe_link.is_symlink() {
-        return Err(format!("临时链接路径已存在: {}", probe_link.display()));
+        return Err(crate::localized_format!("临时链接路径已存在: {}",
+            "Temporary link path already exists: {}", probe_link.display()));
     }
 
     // 先验证同一父目录下可创建链接；若失败直接中止，不删除源目录。
@@ -78,7 +81,8 @@ pub(crate) fn preflight_directory_link(target: &Path, source: &Path) -> Result<(
 pub(crate) fn create_migration_backup_path(source: &Path) -> Result<PathBuf, String> {
     let parent = source
         .parent()
-        .ok_or_else(|| format!("源目录缺少父目录，无法创建迁移备份：{}", source.display()))?;
+        .ok_or_else(|| crate::localized_format!("源目录缺少父目录，无法创建迁移备份：{}",
+            "Source folder has no parent. Cannot create migration backup: {}", source.display()))?;
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis())
@@ -90,7 +94,8 @@ pub(crate) fn create_migration_backup_path(source: &Path) -> Result<PathBuf, Str
     let source_name = source
         .file_name()
         .map(|name| name.to_string_lossy().to_string())
-        .ok_or_else(|| format!("源目录缺少目录名，无法创建迁移备份：{}", source.display()))?;
+        .ok_or_else(|| crate::localized_format!("源目录缺少目录名，无法创建迁移备份：{}",
+            "Source folder has no name. Cannot create migration backup: {}", source.display()))?;
 
     for attempt in 0..10 {
         let backup_name = format!(
@@ -108,8 +113,8 @@ pub(crate) fn create_migration_backup_path(source: &Path) -> Result<PathBuf, Str
         }
     }
 
-    Err(format!(
-        "无法创建唯一的迁移备份路径，请清理 {} 下的 .viap_migration_backup_* 后重试",
+    Err(crate::localized_format!("无法创建唯一的迁移备份路径，请清理 {} 下的 .viap_migration_backup_* 后重试",
+            "Could not create a unique backup path. Review existing .viap_migration_backup_* folders under {} before retrying.",
         parent.display()
     ))
 }
@@ -121,19 +126,23 @@ pub(crate) fn create_migration_backup_path(source: &Path) -> Result<PathBuf, Str
 #[cfg(windows)]
 pub(crate) fn verify_directory_link(link: &Path, target: &Path) -> Result<(), String> {
     if !crate::utils::is_junction(link) {
-        return Err(format!("原路径未成为目录链接：{}", link.display()));
+        return Err(crate::localized_format!("原路径未成为目录链接：{}",
+            "The original path is not a directory link: {}", link.display()));
     }
 
     let actual_target = crate::utils::get_junction_target(link)
-        .ok_or_else(|| format!("无法读取目录链接目标：{}", link.display()))?;
+        .ok_or_else(|| crate::localized_format!("无法读取目录链接目标：{}",
+            "Could not read directory link destination: {}", link.display()))?;
     let expected = fs::canonicalize(target)
-        .map_err(|e| format!("无法解析目标目录：{}，原因：{}", target.display(), e))?;
+        .map_err(|e| crate::localized_format!("无法解析目标目录：{}，原因：{}",
+            "Could not resolve destination folder {}: {}", target.display(), e))?;
     let actual = fs::canonicalize(Path::new(&actual_target))
-        .map_err(|e| format!("无法解析目录链接目标：{}，原因：{}", actual_target, e))?;
+        .map_err(|e| crate::localized_format!("无法解析目录链接目标：{}，原因：{}",
+            "Could not resolve directory link destination {}: {}", actual_target, e))?;
 
     if actual != expected {
-        return Err(format!(
-            "目录链接目标不一致：预期 {}，实际 {}",
+        return Err(crate::localized_format!("目录链接目标不一致：预期 {}，实际 {}",
+                "Directory link points to the wrong destination. Expected {}, found {}",
             expected.display(),
             actual.display()
         ));
@@ -151,15 +160,15 @@ pub(crate) fn restore_source_from_backup(source: &Path, backup: &Path, target: &
         verify_directory_link(source, target)?;
         remove_directory_link(source)?;
     } else if source.symlink_metadata().is_ok() {
-        return Err(format!(
-            "原路径出现非目录链接内容，拒绝覆盖以保护数据：{}",
+        return Err(crate::localized_format!("原路径出现非目录链接内容，拒绝覆盖以保护数据：{}",
+                "The original path contains data instead of a directory link. Refusing to overwrite: {}",
             source.display()
         ));
     }
 
     fs::rename(backup, source).map_err(|e| {
-        format!(
-            "恢复原目录失败：{} -> {}，原因：{}",
+        crate::localized_format!("恢复原目录失败：{} -> {}，原因：{}",
+                "Could not restore original folder {} → {}: {}",
             backup.display(),
             source.display(),
             e
@@ -171,7 +180,8 @@ pub(crate) fn restore_source_from_backup(source: &Path, backup: &Path, target: &
 pub(crate) fn rollback_restore_link(original_path: &Path, target_path: &Path) -> String {
     let cleanup_result = if original_path.exists() && !crate::utils::is_junction(original_path) {
         remove_directory_robust(original_path)
-            .map_err(|e| format!("清理原路径半成品失败: {}", e))
+            .map_err(|e| crate::localized_format!("清理原路径半成品失败: {}",
+                "Could not remove incomplete files at the original path: {}", e))
     } else {
         Ok(())
     };
@@ -179,18 +189,19 @@ pub(crate) fn rollback_restore_link(original_path: &Path, target_path: &Path) ->
     let link_result = if !original_path.exists() {
         create_directory_link(target_path, original_path)
             .map(|_| ())
-            .map_err(|e| format!("重建目录链接失败: {}", e))
+            .map_err(|e| crate::localized_format!("重建目录链接失败: {}",
+                "Could not rebuild directory link: {}", e))
     } else {
         Ok(())
     };
 
     match (cleanup_result, link_result) {
-        (Ok(_), Ok(_)) => format!(
-            "已自动恢复目录链接，数据仍完整保存在：{}",
+        (Ok(_), Ok(_)) => crate::localized_format!("已自动恢复目录链接，数据仍完整保存在：{}",
+                "Directory link restored automatically. Your data is still at: {}",
             target_path.display()
         ),
-        (cleanup, link) => format!(
-            "自动回滚未完全成功。目标数据仍完整保存在：{}；cleanup={:?}；link={:?}",
+        (cleanup, link) => crate::localized_format!("自动回滚未完全成功。目标数据仍完整保存在：{}；cleanup={:?}；link={:?}",
+                "Rollback did not finish. Your data is still at: {}. Cleanup: {:?}. Link: {:?}.",
             target_path.display(), cleanup.err(), link.err()
         ),
     }

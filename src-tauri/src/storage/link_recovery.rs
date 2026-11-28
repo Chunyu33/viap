@@ -110,7 +110,8 @@ pub async fn scan_migration_links(
         scan_links_blocking(&root_path, max_depth, record_size, &progress, &cancel_flag)
     })
     .await
-    .map_err(|error| format!("链接识别线程异常: {}", error))?
+    .map_err(|error| crate::localized_format!("链接识别线程异常: {}",
+        "Link scan worker failed: {}", error))?
 }
 
 /// 取消当前链接识别扫描
@@ -126,10 +127,11 @@ pub fn import_recovered_links(
     entries: Vec<RecoveredLinkImport>,
 ) -> Result<LinkRecoveryImportResult, String> {
     if entries.is_empty() {
-        return Err("没有选择任何条目".to_string());
+        return Err(crate::i18n::text("没有选择任何条目", "No items selected").to_string());
     }
     if entries.len() > MAX_IMPORT_ENTRIES {
-        return Err(format!("单次最多导入 {} 条记录", MAX_IMPORT_ENTRIES));
+        return Err(crate::localized_format!("单次最多导入 {} 条记录",
+            "You can import up to {} records at a time", MAX_IMPORT_ENTRIES));
     }
 
     let mut result = LinkRecoveryImportResult::default();
@@ -169,7 +171,8 @@ pub fn import_recovered_links(
         Ok(count) => result.custom_folders_added = count,
         Err(reason) => {
             log_warn!("link_recovery", "登记自定义文件夹失败: {}", reason);
-            result.failed.push(format!("迁移记录已写入，但自定义文件夹登记失败：{}", reason));
+            result.failed.push(crate::localized_format!("迁移记录已写入，但自定义文件夹登记失败：{}",
+                "Migration records were saved, but custom folder registration failed: {}", reason));
         }
     }
 
@@ -193,10 +196,11 @@ fn scan_links_blocking(
     let root = PathBuf::from(root_path);
 
     if !root.exists() {
-        return Err(format!("路径不存在：{}", root_path));
+        return Err(crate::localized_format!("路径不存在：{}",
+            "Path does not exist: {}", root_path));
     }
     if !root.is_dir() {
-        return Err("请选择文件夹：目录联接建在原路径一侧".to_string());
+        return Err(crate::i18n::text("请选择文件夹：目录联接建在原路径一侧", "Choose a folder containing the original paths. Junctions are created at the original location.").to_string());
     }
 
     let depth_limit = max_depth.unwrap_or(DEFAULT_SCAN_DEPTH).clamp(1, MAX_SCAN_DEPTH);
@@ -214,7 +218,7 @@ fn scan_links_blocking(
 
     while let Some((dir, depth)) = queue.pop_front() {
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了链接识别".to_string());
+            return Err(crate::i18n::text("用户取消了链接识别", "Link scan canceled by user").to_string());
         }
         if scanned_dirs >= MAX_SCANNED_DIRS {
             truncated = true;
@@ -328,23 +332,23 @@ fn build_candidate(
 
     if !name_matched {
         confidence = "low";
-        warnings.push("目标目录名与原目录名不一致，可能由其他工具创建，请谨慎确认".to_string());
+        warnings.push(crate::i18n::text("目标目录名与原目录名不一致，可能由其他工具创建，请谨慎确认", "The destination folder name differs from the original. Another tool may have created this link. Review before importing.").to_string());
     }
     if !target_exists {
         confidence = "low";
-        warnings.push("目标目录不存在（悬空联接），没有可恢复的数据".to_string());
+        warnings.push(crate::i18n::text("目标目录不存在（悬空联接），没有可恢复的数据", "The destination is missing. This junction has no data to recover.").to_string());
     } else if target_empty {
         if confidence == "high" {
             confidence = "medium";
         }
-        warnings.push("目标目录为空，可能已无数据，请确认后再导入".to_string());
+        warnings.push(crate::i18n::text("目标目录为空，可能已无数据，请确认后再导入", "The destination is empty. Review before importing.").to_string());
     }
 
     let original_string = original.to_string_lossy().to_string();
     let original_key = original_string.to_lowercase();
     let already_recorded = recorded_paths.contains(&original_key);
     if already_recorded {
-        warnings.push("迁移记录中已存在该原路径，导入时会被跳过".to_string());
+        warnings.push(crate::i18n::text("迁移记录中已存在该原路径，导入时会被跳过", "A record already exists for this path and will be skipped.").to_string());
     }
 
     let size = if record_size && target_exists {
@@ -524,30 +528,31 @@ fn emit_scan_progress(
 /// 逐条重新校验（不信任前端回传），返回拒绝原因
 fn validate_import_entry(entry: &RecoveredLinkImport) -> Result<(), String> {
     if entry.original_path.trim().is_empty() || entry.target_path.trim().is_empty() {
-        return Err("路径为空".to_string());
+        return Err(crate::i18n::text("路径为空", "Path is empty").to_string());
     }
 
     let original = PathBuf::from(&entry.original_path);
     if !utils::is_junction(&original) {
-        return Err("原路径已不是目录联接".to_string());
+        return Err(crate::i18n::text("原路径已不是目录联接", "The original path is no longer a junction").to_string());
     }
 
     // 联接目标可能已被改写，必须以当前真实目标为准
     let actual_target = utils::get_junction_target(&original)
-        .ok_or_else(|| "无法读取联接目标".to_string())?;
+        .ok_or_else(|| crate::i18n::text("无法读取联接目标", "Could not read junction destination").to_string())?;
     if !same_path(&actual_target, &entry.target_path) {
-        return Err(format!("联接目标已变化（当前指向 {}）", actual_target));
+        return Err(crate::localized_format!("联接目标已变化（当前指向 {}）",
+            "The junction now points to {}", actual_target));
     }
 
     let target = PathBuf::from(&actual_target);
     if !target.is_dir() {
-        return Err("目标目录不存在，没有可恢复的数据".to_string());
+        return Err(crate::i18n::text("目标目录不存在，没有可恢复的数据", "The destination does not exist. No data can be recovered.").to_string());
     }
     if is_system_compat_link(&original, &target, &profile_roots()) {
-        return Err("疑似系统兼容联接，拒绝写入迁移记录".to_string());
+        return Err(crate::i18n::text("疑似系统兼容联接，拒绝写入迁移记录", "This appears to be a Windows compatibility junction and cannot be imported.").to_string());
     }
     if history::is_empty_directory(&target).unwrap_or(false) {
-        return Err("目标目录为空，没有可恢复的数据".to_string());
+        return Err(crate::i18n::text("目标目录为空，没有可恢复的数据", "The destination is empty. No data can be recovered.").to_string());
     }
     Ok(())
 }

@@ -257,11 +257,12 @@ fn looks_like_managed_directory(path: &Path, name: &str) -> bool {
 /// 复制 Viap 的受管数据到新数据目录，返回复制的文件数
 fn migrate_data_files(old_dir: &Path, new_dir: &Path, overwrite: bool) -> Result<u32, String> {
     if paths_overlap(old_dir, new_dir) {
-        return Err("新数据目录不能位于旧数据目录内部或反过来".to_string());
+        return Err(crate::i18n::text("新数据目录不能位于旧数据目录内部或反过来", "The old and new data folders cannot be nested inside each other").to_string());
     }
 
     std::fs::create_dir_all(new_dir)
-        .map_err(|e| format!("无法创建数据目录: {}", e))?;
+        .map_err(|e| crate::localized_format!("无法创建数据目录: {}",
+            "Could not create data folder: {}", e))?;
 
     if !old_dir.exists() {
         return Ok(0);
@@ -273,11 +274,13 @@ fn migrate_data_files(old_dir: &Path, new_dir: &Path, overwrite: bool) -> Result
         .collect();
     let mut copied_files = 0u32;
     for entry in walkdir::WalkDir::new(old_dir).follow_links(false) {
-        let entry = entry.map_err(|error| format!("读取数据目录失败: {}", error))?;
+        let entry = entry.map_err(|error| crate::localized_format!("读取数据目录失败: {}",
+            "Could not read data folder: {}", error))?;
         let relative = entry
             .path()
             .strip_prefix(old_dir)
-            .map_err(|error| format!("解析数据目录结构失败: {}", error))?;
+            .map_err(|error| crate::localized_format!("解析数据目录结构失败: {}",
+                "Could not read data folder structure: {}", error))?;
         let mut components = relative.components();
         let Some(first_component) = components.next() else {
             continue;
@@ -318,14 +321,17 @@ fn migrate_data_files(old_dir: &Path, new_dir: &Path, overwrite: bool) -> Result
         let target = new_dir.join(relative);
         if entry.file_type().is_dir() {
             std::fs::create_dir_all(&target)
-                .map_err(|error| format!("创建数据目录失败 {}: {}", target.display(), error))?;
+                .map_err(|error| crate::localized_format!("创建数据目录失败 {}: {}",
+                    "Could not create data folder {}: {}", target.display(), error))?;
         } else if entry.file_type().is_file() && (overwrite || !target.exists()) {
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)
-                    .map_err(|error| format!("创建数据目录失败 {}: {}", parent.display(), error))?;
+                    .map_err(|error| crate::localized_format!("创建数据目录失败 {}: {}",
+                        "Could not create data folder {}: {}", parent.display(), error))?;
             }
             std::fs::copy(entry.path(), &target)
-                .map_err(|error| format!("迁移数据文件失败 {}: {}", relative.display(), error))?;
+                .map_err(|error| crate::localized_format!("迁移数据文件失败 {}: {}",
+                    "Could not move data file {}: {}", relative.display(), error))?;
             copied_files += 1;
         }
     }
@@ -342,15 +348,18 @@ fn remove_managed_data_entries(old_dir: &Path) -> Result<u32, String> {
     }
 
     let entries = std::fs::read_dir(old_dir)
-        .map_err(|error| format!("读取旧数据目录失败 {}: {}", old_dir.display(), error))?;
+        .map_err(|error| crate::localized_format!("读取旧数据目录失败 {}: {}",
+            "Could not read old data folder {}: {}", old_dir.display(), error))?;
 
     let mut removed = 0u32;
     for entry in entries {
-        let entry = entry.map_err(|error| format!("读取旧数据目录条目失败: {}", error))?;
+        let entry = entry.map_err(|error| crate::localized_format!("读取旧数据目录条目失败: {}",
+            "Could not read an entry in the old data folder: {}", error))?;
         let file_name = entry.file_name().to_string_lossy().to_string();
         let file_type = entry
             .file_type()
-            .map_err(|error| format!("读取条目类型失败 {}: {}", file_name, error))?;
+            .map_err(|error| crate::localized_format!("读取条目类型失败 {}: {}",
+                "Could not read entry type for {}: {}", file_name, error))?;
 
         if !is_managed_entry(&file_name, file_type.is_dir()) {
             continue;
@@ -362,9 +371,11 @@ fn remove_managed_data_entries(old_dir: &Path) -> Result<u32, String> {
 
         let path = entry.path();
         let result = if file_type.is_dir() {
-            std::fs::remove_dir_all(&path).map_err(|error| format!("删除 {} 失败: {}", path.display(), error))
+            std::fs::remove_dir_all(&path).map_err(|error| crate::localized_format!("删除 {} 失败: {}",
+                "Could not delete {}: {}", path.display(), error))
         } else {
-            std::fs::remove_file(&path).map_err(|error| format!("删除 {} 失败: {}", path.display(), error))
+            std::fs::remove_file(&path).map_err(|error| crate::localized_format!("删除 {} 失败: {}",
+                "Could not delete {}: {}", path.display(), error))
         };
         result?;
         removed += 1;
@@ -377,7 +388,8 @@ fn write_data_dir_config(data_dir: &Path) -> Result<(), String> {
     let config_path = get_config_path();
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|error| format!("创建配置目录失败: {}", error))?;
+            .map_err(|error| crate::localized_format!("创建配置目录失败: {}",
+                "Could not create configuration folder: {}", error))?;
     }
 
     let stored_path = {
@@ -399,12 +411,15 @@ fn write_data_dir_config(data_dir: &Path) -> Result<(), String> {
         portable_default: cfg!(feature = "portable") && data_dir == default_data_dir(),
     };
     let json = serde_json::to_string_pretty(&config)
-        .map_err(|error| format!("序列化配置失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("序列化配置失败: {}",
+            "Could not serialize configuration: {}", error))?;
     let temp_config = config_path.with_extension("json.tmp");
     std::fs::write(&temp_config, json)
-        .map_err(|error| format!("写入配置文件失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("写入配置文件失败: {}",
+            "Could not write configuration file: {}", error))?;
     std::fs::rename(&temp_config, &config_path)
-        .map_err(|error| format!("配置文件重命名失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("配置文件重命名失败: {}",
+            "Could not rename configuration file: {}", error))?;
     Ok(())
 }
 
@@ -429,7 +444,8 @@ pub fn initialize_storage() -> Result<StorageInitializationResult, String> {
                 migrate_data_files(&legacy_dir, &target_dir, false)?;
             }
             std::fs::create_dir_all(&target_dir)
-                .map_err(|error| format!("无法创建便携版数据目录: {}", error))?;
+                .map_err(|error| crate::localized_format!("无法创建便携版数据目录: {}",
+                    "Could not create portable data folder: {}", error))?;
             write_data_dir_config(&target_dir)?;
             return Ok(StorageInitializationResult {
                 data_dir: target_dir.to_string_lossy().to_string(),
@@ -458,7 +474,7 @@ pub fn set_data_dir(new_path: String) -> Result<DataDirSwitchResult, String> {
     let new_dir = PathBuf::from(&new_path);
 
     if new_path.trim().is_empty() {
-        return Err("数据目录路径不能为空".to_string());
+        return Err(crate::i18n::text("数据目录路径不能为空", "The data folder path cannot be empty").to_string());
     }
 
     if comparable_path(&old_dir) == comparable_path(&new_dir) {
@@ -474,7 +490,8 @@ pub fn set_data_dir(new_path: String) -> Result<DataDirSwitchResult, String> {
         migrate_data_files(&old_dir, &new_dir, true)?
     } else {
         std::fs::create_dir_all(&new_dir)
-            .map_err(|e| format!("无法创建数据目录: {}", e))?;
+            .map_err(|e| crate::localized_format!("无法创建数据目录: {}",
+                "Could not create data folder: {}", e))?;
         0
     };
 
@@ -486,8 +503,8 @@ pub fn set_data_dir(new_path: String) -> Result<DataDirSwitchResult, String> {
         Ok(removed) => (removed, None),
         Err(error) => (
             0,
-            Some(format!(
-                "数据已切换到新目录，但旧目录中的残留数据未能删除：{}",
+            Some(crate::localized_format!("数据已切换到新目录，但旧目录中的残留数据未能删除：{}",
+                    "Switched to the new data folder. Some files could not be removed from the old folder: {}",
                 error
             )),
         ),
@@ -518,12 +535,15 @@ pub fn load_custom_folders(path: &Path) -> Vec<CustomFolderEntry> {
 pub fn save_custom_folders(path: &Path, folders: &[CustomFolderEntry]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
-            .map_err(|e| format!("创建配置目录失败: {}", e))?;
+            .map_err(|e| crate::localized_format!("创建配置目录失败: {}",
+                "Could not create configuration folder: {}", e))?;
     }
     let json = serde_json::to_string_pretty(folders)
-        .map_err(|e| format!("序列化失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("序列化失败: {}",
+            "Could not serialize data: {}", e))?;
     std::fs::write(path, &json)
-        .map_err(|e| format!("写入失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("写入失败: {}",
+            "Write failed: {}", e))?;
     // 数据目录被误删时自定义文件夹列表同样会丢，落盘后同步镜像一份
     crate::storage::mirror::mirror_custom_folders(folders);
     Ok(())

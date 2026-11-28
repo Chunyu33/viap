@@ -1,7 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
-import App from "./App";
+import { setUiLanguage, uiLocale, type AppLanguage } from "./i18n";
 import "./index.css";
 import { applyFontSize } from "./utils/fontSize";
 import { bootstrapUserSettings } from "./utils/userSettings";
@@ -26,6 +26,10 @@ async function bootstrapApplication() {
     }
   }
   const settings = await bootstrapUserSettings();
+  const language = await invoke<AppLanguage>('get_app_language').catch(() => settings.language ?? uiLocale());
+  setUiLanguage(language);
+  // Module-level menu and warning labels must be initialized in the selected language.
+  const { default: App } = await import('./App');
   applyFontSize(settings.fontSizePx);
   // 在首帧渲染前应用玻璃外观，避免先按普通外观绘制一帧再切换产生的闪烁
   applyGlass(settings.glassEnabled);

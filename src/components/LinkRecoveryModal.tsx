@@ -1,3 +1,4 @@
+import { uiText, uiLocale } from '../i18n';
 // 迁移记录重建弹窗
 //
 // 用途：数据目录被误删导致迁移历史丢失后，从**原路径侧**的目录联接反推并重建迁移记录。
@@ -44,16 +45,16 @@ function isDefaultSelected(entry: RecoveredLinkEntry): boolean {
 
 function confidenceLabel(confidence: RecoveredLinkEntry['confidence']): { text: string; color: string; background: string } {
   if (confidence === 'high') {
-    return { text: '可直接导入', color: 'var(--color-success)', background: 'var(--color-success-light)' };
+    return { text: uiText("可直接导入"), color: 'var(--color-success)', background: 'var(--color-success-light)' };
   }
   if (confidence === 'medium') {
-    return { text: '需确认', color: 'var(--color-warning)', background: 'var(--color-warning-light)' };
+    return { text: uiText("需确认"), color: 'var(--color-warning)', background: 'var(--color-warning-light)' };
   }
-  return { text: '存疑', color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' };
+  return { text: uiText("存疑"), color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' };
 }
 
 function formatSize(bytes: number): string {
-  if (bytes <= 0) return '未统计';
+  if (bytes <= 0) return uiText("未统计");
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -61,8 +62,8 @@ function formatSize(bytes: number): string {
 }
 
 function formatTime(millis: number): string {
-  if (millis <= 0) return '时间未知';
-  return new Date(millis).toLocaleString('zh-CN', {
+  if (millis <= 0) return uiText("时间未知");
+  return new Date(millis).toLocaleString(uiLocale(), {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
   });
 }
@@ -97,7 +98,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
     try {
       setMirrorInfo(await invoke<MirrorBackupInfo>('get_mirror_backup_info'));
     } catch (error) {
-      logger.error('读取自动备份信息失败:', error);
+      logger.error(uiText("读取自动备份信息失败:"), error);
       setMirrorInfo(null);
     }
   }, []);
@@ -114,7 +115,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
       const picked = await open({
         directory: true,
         multiple: false,
-        title: '选择原路径所在文件夹（例如 C:\\Users\\你的用户名）',
+        title: uiText("选择原路径所在文件夹（例如 C:\\Users\\你的用户名）"),
       });
       if (!picked || typeof picked !== 'string') return;
       setRootPath(picked);
@@ -124,13 +125,13 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
       setImportResult(null);
       setFeedback(null);
     } catch (error) {
-      setFeedback({ tone: 'error', text: `选择目录失败：${String(error)}` });
+      setFeedback({ tone: 'error', text: uiText("选择目录失败：{0}", String(error)) });
     }
   }
 
   async function handleScan() {
     if (!rootPath) {
-      setFeedback({ tone: 'error', text: '请先选择要扫描的文件夹（原路径一侧）' });
+      setFeedback({ tone: 'error', text: uiText("请先选择要扫描的文件夹（原路径一侧）") });
       return;
     }
 
@@ -160,7 +161,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
     } catch (error) {
       const message = String(error);
       // 主动取消不是错误，用中性提示呈现
-      setFeedback({ tone: message.includes('取消') ? 'info' : 'error', text: message });
+      setFeedback({ tone: message === uiText("用户取消了链接识别") ? 'info' : 'error', text: message });
     } finally {
       stopProgressListener();
       setScanning(false);
@@ -171,7 +172,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
     try {
       await invoke('cancel_link_recovery');
     } catch (error) {
-      logger.error('取消链接识别失败:', error);
+      logger.error(uiText("取消链接识别失败:"), error);
     }
   }
 
@@ -217,7 +218,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
       }));
 
     if (payload.length === 0) {
-      setFeedback({ tone: 'error', text: '请至少选择一条要恢复的记录' });
+      setFeedback({ tone: 'error', text: uiText("请至少选择一条要恢复的记录") });
       return;
     }
 
@@ -242,21 +243,21 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
       setSelectedPaths(new Set());
       setFeedback({
         tone: 'info',
-        text: `已重建 ${result.imported} 条迁移记录`
-          + (result.duplicated > 0 ? `，${result.duplicated} 条已存在未重复写入` : '')
-          + (result.rejected > 0 ? `，${result.rejected} 条未通过校验` : '')
-          + (result.custom_folders_added > 0 ? `，登记 ${result.custom_folders_added} 个自定义文件夹` : ''),
+        text: uiText("已重建 {0} 条迁移记录", result.imported)
+          + (result.duplicated > 0 ? uiText("，{0} 条已存在未重复写入", result.duplicated) : '')
+          + (result.rejected > 0 ? uiText("，{0} 条未通过校验", result.rejected) : '')
+          + (result.custom_folders_added > 0 ? uiText("，登记 {0} 个自定义文件夹", result.custom_folders_added) : ''),
       });
       if (result.imported > 0 || result.custom_folders_added > 0) onImported();
       // 重建的记录无法从联接得知体积，交给后端在后台补全并通过事件刷新界面
       if (result.imported > 0) {
         invoke<number>('start_recovered_size_scan').catch((error) => {
-          logger.error('启动记录大小补全失败:', error);
+          logger.error(uiText("启动记录大小补全失败:"), error);
         });
       }
       loadMirrorInfo();
     } catch (error) {
-      setFeedback({ tone: 'error', text: `导入失败：${String(error)}` });
+      setFeedback({ tone: 'error', text: uiText("导入失败：{0}", String(error)) });
     } finally {
       setImporting(false);
     }
@@ -269,14 +270,14 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
       const result = await invoke<MirrorImportResult>('import_mirror_backup');
       setFeedback({
         tone: 'info',
-        text: `备份导入完成：迁移记录 +${result.history_added}（跳过 ${result.history_skipped}）`
-          + `，自定义文件夹 +${result.custom_folders_added}，兜底元数据 +${result.migrated_apps_added}`,
+        text: uiText("备份导入完成：迁移记录 +{0}（跳过 {1}）", result.history_added, result.history_skipped)
+          + uiText("，自定义文件夹 +{0}，兜底元数据 +{1}", result.custom_folders_added, result.migrated_apps_added),
       });
       setImportResult(null);
       if (result.history_added > 0 || result.custom_folders_added > 0) onImported();
       loadMirrorInfo();
     } catch (error) {
-      setFeedback({ tone: 'error', text: `备份导入失败：${String(error)}` });
+      setFeedback({ tone: 'error', text: uiText("备份导入失败：{0}", String(error)) });
     } finally {
       setMirrorImporting(false);
     }
@@ -306,17 +307,17 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
         <div className="flex items-start justify-between px-5 pt-4 pb-3 flex-shrink-0" style={{ borderBottom: '1px solid var(--border-color)' }}>
           <div className="pr-4 min-w-0">
             <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-              恢复迁移记录
+              {uiText("恢复迁移记录")}
             </h2>
             <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
-              扫描目录联接并重建丢失的迁移记录；也可从本地自动备份一键导入
+              {uiText("扫描目录联接并重建丢失的迁移记录；也可从本地自动备份一键导入")}
             </p>
           </div>
           <button
             onClick={onClose}
             disabled={scanning || importing}
             className="btn btn-ghost btn-icon flex-shrink-0"
-            aria-label="关闭弹窗"
+            aria-label={uiText("关闭弹窗")}
           >
             <X className="w-4 h-4" />
           </button>
@@ -335,12 +336,10 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                 <div className="min-w-0">
                   <p className="text-[12px] font-medium flex items-center gap-1.5" style={{ color: 'var(--text-primary)' }}>
                     <HardDriveDownload className="w-3.5 h-3.5" />
-                    {mirrorInfo.auto_backup_enabled ? '发现本地自动备份' : '本地自动备份（已关闭）'}
+                    {mirrorInfo.auto_backup_enabled ? uiText("发现本地自动备份") : uiText("本地自动备份（已关闭）")}
                   </p>
                   <p className="text-[11px] mt-1 truncate" style={{ color: 'var(--text-tertiary)' }} title={mirrorInfo.path}>
-                    程序每次保存迁移数据时自动留的副本（不在数据目录内）· {mirrorInfo.history_count} 条迁移记录
-                    · {mirrorInfo.custom_folder_count} 个自定义文件夹 · {mirrorInfo.migrated_app_count} 条应用兜底数据
-                    · 备份于 {formatTime(mirrorInfo.saved_at)}
+                    {uiText("程序每次保存迁移数据时自动留的副本（不在数据目录内）·")} {mirrorInfo.history_count} {uiText("条迁移记录 ·")} {mirrorInfo.custom_folder_count} {uiText("个自定义文件夹 ·")} {mirrorInfo.migrated_app_count} {uiText("条应用兜底数据 · 备份于")} {formatTime(mirrorInfo.saved_at)}
                   </p>
                 </div>
                 <button
@@ -349,7 +348,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                   className="btn btn-sm h-7 text-[11px] flex-shrink-0"
                 >
                   {mirrorImporting ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                  从备份导入
+                  {uiText("从备份导入")}
                 </button>
               </div>
             </div>
@@ -367,28 +366,28 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                 }}
                 title={rootPath}
               >
-                {rootPath || '尚未选择文件夹'}
+                {rootPath || uiText("尚未选择文件夹")}
               </div>
               <button onClick={handlePickDirectory} disabled={scanning} className="btn h-8 text-[12px] flex-shrink-0">
                 <FolderSearch className="w-3.5 h-3.5" />
-                选择文件夹
+                {uiText("选择文件夹")}
               </button>
               <button onClick={handleScan} disabled={scanning || !rootPath} className="btn btn-primary h-8 text-[12px] flex-shrink-0">
                 {scanning ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Link2 className="w-3.5 h-3.5" />}
-                {scanning ? '扫描中...' : '开始扫描'}
+                {scanning ? uiText("扫描中...") : uiText("开始扫描")}
               </button>
             </div>
 
             <div className="flex items-center gap-3 mt-2 flex-wrap">
               <label className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
-                扫描深度
+                {uiText("扫描深度")}
                 <FilterSelect
                   size="sm"
                   className="w-[86px]"
                   value={String(maxDepth)}
                   onChange={(value) => setMaxDepth(Number(value))}
                   disabled={scanning}
-                  options={SCAN_DEPTH_OPTIONS.map((depth) => ({ value: String(depth), label: `${depth} 层` }))}
+                  options={SCAN_DEPTH_OPTIONS.map((depth) => ({ value: String(depth), label: uiText("{0} 层", depth) }))}
                 />
               </label>
               <label className="flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
@@ -398,7 +397,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                   onChange={setRecordSize}
                   disabled={scanning}
                 />
-                统计目标目录大小（较慢，机械盘慎用）
+                {uiText("统计目标目录大小（较慢，机械盘慎用）")}
               </label>
               <label className="flex items-center gap-1.5 text-[11px] cursor-pointer" style={{ color: 'var(--text-secondary)' }}>
                 <Checkbox
@@ -406,15 +405,13 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                   checked={registerFolders}
                   onChange={setRegisterFolders}
                 />
-                把文件夹类目录登记为自定义文件夹
+                {uiText("把文件夹类目录登记为自定义文件夹")}
               </label>
             </div>
 
             <p className="text-[11px] mt-2 flex items-start gap-1.5" style={{ color: 'var(--text-tertiary)' }}>
               <Info className="w-3 h-3 mt-0.5 flex-shrink-0" />
-              请选择「原路径」所在文件夹（如 C:\Users\你的用户名）。目录联接建在原路径上，
-              选择迁移目标目录无法反推原路径；找不到预期条目时可提高扫描深度，
-              或直接选择更靠近目标的父目录（如 AppData\Local\Programs）。
+              {uiText("请选择「原路径」所在文件夹（如 C:\\Users\\你的用户名）。目录联接建在原路径上， 选择迁移目标目录无法反推原路径；找不到预期条目时可提高扫描深度， 或直接选择更靠近目标的父目录（如 AppData\\Local\\Programs）。")}
             </p>
           </div>
 
@@ -424,13 +421,13 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
               <LoaderCircle className="w-4 h-4 animate-spin flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
               <div className="flex-1 min-w-0">
                 <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                  已扫描 {progress?.scanned_dirs ?? 0} 个目录，发现 {progress?.found_links ?? 0} 个联接
+                  {uiText("已扫描")} {progress?.scanned_dirs ?? 0} {uiText("个目录，发现")} {progress?.found_links ?? 0} {uiText("个联接")}
                 </p>
                 <p className="text-[11px] truncate mt-0.5" style={{ color: 'var(--text-tertiary)' }} title={progress?.current_path}>
-                  {progress?.current_path ?? '正在准备...'}
+                  {progress?.current_path ?? uiText("正在准备...")}
                 </p>
               </div>
-              <button onClick={handleCancelScan} className="btn btn-sm h-7 text-[11px] flex-shrink-0">取消</button>
+              <button onClick={handleCancelScan} className="btn btn-sm h-7 text-[11px] flex-shrink-0">{uiText("取消")}</button>
             </div>
           )}
 
@@ -458,14 +455,14 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
             <div className="mt-3">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-                  发现 <strong style={{ color: 'var(--text-primary)' }}>{entries.length}</strong> 个联接候选
+                  {uiText("发现")} <strong style={{ color: 'var(--text-primary)' }}>{entries.length}</strong> {uiText("个联接候选")}
                   {recordedCount > 0 && (
                     <span className="ml-2" style={{ color: 'var(--text-tertiary)' }}>
-                      其中 {recordedCount} 条已有记录
+                      {uiText("其中")} {recordedCount} {uiText("条已有记录")}
                     </span>
                   )}
                   <span className="ml-2" style={{ color: 'var(--text-tertiary)' }}>
-                    扫描 {scanResult.scanned_dirs} 个目录 · 跳过 {scanResult.skipped_dirs} 个 · 耗时 {scanResult.elapsed_ms} ms
+                    {uiText("扫描")} {scanResult.scanned_dirs} {uiText("个目录 · 跳过")} {scanResult.skipped_dirs} {uiText("个 · 耗时")} {scanResult.elapsed_ms} ms
                   </span>
                 </span>
                 {selectableCount > 0 && (
@@ -474,7 +471,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                     className="text-[11px] cursor-pointer"
                     style={{ color: 'var(--color-primary)', background: 'none', border: 'none' }}
                   >
-                    {allSelectableSelected ? '取消全选' : '全选可导入项'}
+                    {allSelectableSelected ? uiText("取消全选") : uiText("全选可导入项")}
                   </button>
                 )}
               </div>
@@ -482,7 +479,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
               {scanResult.truncated && (
                 <div className="rounded px-3 py-2 text-[11px] mb-2 flex items-center gap-1.5" style={{ background: 'var(--color-warning-light)', color: 'var(--color-warning)' }}>
                   <AlertTriangle className="w-3 h-3" />
-                  已达到扫描上限并提前结束，请缩小目录范围（例如只扫 C:\Users\你的用户名）后重试
+                  {uiText("已达到扫描上限并提前结束，请缩小目录范围（例如只扫 C:\\Users\\你的用户名）后重试")}
                 </div>
               )}
 
@@ -492,13 +489,13 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                   style={{ background: 'var(--color-success-light)', color: 'var(--color-success)' }}
                 >
                   <CheckCircle2 className="w-3 h-3" />
-                  该目录下的联接都已有迁移记录，无需重复恢复
+                  {uiText("该目录下的联接都已有迁移记录，无需重复恢复")}
                 </div>
               )}
 
               {entries.length === 0 ? (
                 <div className="py-8 text-center text-[12px]" style={{ color: 'var(--text-tertiary)' }}>
-                  该目录下未发现可作为迁移记录的目录联接
+                  {uiText("该目录下未发现可作为迁移记录的目录联接")}
                 </div>
               ) : (
                 <div className="flex flex-col gap-1.5">
@@ -520,7 +517,7 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                             checked={checked}
                             disabled={disabled}
                             onChange={() => toggleEntry(entry.original_path)}
-                            ariaLabel={`${checked ? '取消选择' : '选择'} ${entry.original_path}`}
+                            ariaLabel={`${checked ? uiText("取消选择") : uiText("选择")} ${entry.original_path}`}
                           />
                         </div>
 
@@ -537,8 +534,8 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                               onChange={(value) => handleTypeChange(entry.original_path, value as MigrationRecordType)}
                               disabled={disabled}
                               options={[
-                                { value: 'App' as MigrationRecordType, label: '应用' },
-                                { value: 'LargeFolder' as MigrationRecordType, label: '文件夹' },
+                                { value: 'App' as MigrationRecordType, label: uiText("应用") },
+                                { value: 'LargeFolder' as MigrationRecordType, label: uiText("文件夹") },
                               ]}
                             />
                             <span className="badge" style={{ fontSize: '10px', color: badge.color, background: badge.background }}>
@@ -546,12 +543,12 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
                             </span>
                             {entry.already_recorded && (
                               <span className="badge" style={{ fontSize: '10px', color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' }}>
-                                已有记录
+                                {uiText("已有记录")}
                               </span>
                             )}
                             {entry.cross_drive && (
                               <span className="badge" style={{ fontSize: '10px', color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' }}>
-                                跨盘
+                                {uiText("跨盘")}
                               </span>
                             )}
                             <span className="ml-auto text-[11px] flex-shrink-0" style={{ color: 'var(--text-tertiary)' }}>
@@ -590,17 +587,17 @@ export default function LinkRecoveryModal({ isOpen, onClose, onImported }: LinkR
           }}
         >
           <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-            {scanResult ? `已选 ${selectedCount}/${entries.length}` : '尚未扫描'}
+            {scanResult ? uiText("已选 {0}/{1}", selectedCount, entries.length) : uiText("尚未扫描")}
           </span>
           <div className="flex items-center gap-2">
-            <button className="btn btn-sm" onClick={onClose} disabled={scanning || importing}>关闭</button>
+            <button className="btn btn-sm" onClick={onClose} disabled={scanning || importing}>{uiText("关闭")}</button>
             <button
               onClick={handleImport}
               disabled={importing || scanning || selectedCount === 0}
               className="btn btn-sm btn-primary"
             >
               {importing ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-              {importing ? '导入中...' : `导入选中 (${selectedCount})`}
+              {importing ? uiText("导入中...") : uiText("导入选中 ({0})", selectedCount)}
             </button>
           </div>
         </div>

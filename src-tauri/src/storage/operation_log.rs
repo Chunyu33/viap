@@ -72,18 +72,23 @@ fn save_logs(storage: &OperationLogStorage) -> Result<(), String> {
     let temp_path = path.with_extension("json.tmp");
 
     let json = serde_json::to_string_pretty(storage)
-        .map_err(|e| format!("序列化日志失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("序列化日志失败: {}",
+            "Could not serialize log: {}", e))?;
 
     let mut file = fs::File::create(&temp_path)
-        .map_err(|e| format!("创建临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("创建临时文件失败: {}",
+            "Could not create temporary file: {}", e))?;
     file.write_all(json.as_bytes())
-        .map_err(|e| format!("写入临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("写入临时文件失败: {}",
+            "Could not write temporary file: {}", e))?;
     file.sync_all()
-        .map_err(|e| format!("同步临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("同步临时文件失败: {}",
+            "Could not sync temporary file: {}", e))?;
 
     // 原子替换
     fs::rename(&temp_path, &path)
-        .map_err(|e| format!("重命名日志文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("重命名日志文件失败: {}",
+            "Could not rename log file: {}", e))?;
 
     Ok(())
 }

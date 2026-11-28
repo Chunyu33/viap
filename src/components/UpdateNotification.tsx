@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 自动更新提示 — 统一弹窗
 //
 // 应用启动后静默检测更新：非便携版走插件在线更新，便携版只做版本比对后引导手动下载。
@@ -48,7 +49,7 @@ function UpdateHeader({ icon, title, onClose }: { icon: ReactNode; title: string
         {title}
       </h2>
       {onClose && (
-        <button onClick={onClose} className="btn btn-ghost btn-icon w-7 h-7" aria-label="关闭">
+        <button onClick={onClose} className="btn btn-ghost btn-icon w-7 h-7" aria-label={uiText("关闭")}>
           <X className="w-4 h-4" />
         </button>
       )}
@@ -76,7 +77,7 @@ function DownloadProgress({ percent }: { percent: number }) {
   return (
     <div>
       <div className="flex items-center justify-between text-[12px]">
-        <span style={{ color: 'var(--text-secondary)' }}>正在下载更新</span>
+        <span style={{ color: 'var(--text-secondary)' }}>{uiText("正在下载更新")}</span>
         <span className="tabular-nums" style={{ color: 'var(--text-tertiary)' }}>{percent}%</span>
       </div>
       <div className="mt-2 h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--bg-inset)' }}>
@@ -154,7 +155,7 @@ export default function UpdateNotification() {
 
   const header = (
     <UpdateHeader
-      title={isAvailable || isPortableView ? '发现新版本' : isDownloading ? '正在下载更新' : '正在安装更新'}
+      title={isAvailable || isPortableView ? uiText("发现新版本") : isDownloading ? uiText("正在下载更新") : uiText("正在安装更新")}
       icon={
         isPortableView ? <HardDriveDownload className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
           : isAvailable ? <ArrowDownToLine className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
@@ -166,12 +167,12 @@ export default function UpdateNotification() {
 
   const body = isPortableView ? (
     <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-      便携版不提供自动更新。请手动下载 v{portableLatest} 覆盖当前程序，数据目录会保留。
+      {uiText("便携版不提供自动更新。请手动下载 v")}{portableLatest} {uiText("覆盖当前程序，数据目录会保留。")}
     </p>
   ) : isAvailable ? (
     <div className="space-y-2.5">
       <div className="flex items-center gap-2 text-[12px]">
-        <span style={{ color: 'var(--text-secondary)' }}>当前版本</span>
+        <span style={{ color: 'var(--text-secondary)' }}>{uiText("当前版本")}</span>
         <span className="tabular-nums" style={{ color: 'var(--text-tertiary)' }}>v{currentVersion || '—'}</span>
         <ArrowRight className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />
         <span className="text-[13px] font-semibold tabular-nums" style={{ color: 'var(--color-primary)' }}>
@@ -185,7 +186,7 @@ export default function UpdateNotification() {
   ) : (
     <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
       <Loader2 className="w-4 h-4 animate-spin" style={{ color: 'var(--color-success)' }} />
-      正在安装，完成后将自动重启…
+      {uiText("正在安装，完成后将自动重启…")}
     </div>
   );
 
@@ -193,32 +194,32 @@ export default function UpdateNotification() {
     <div className="flex items-center justify-end gap-2 px-5 py-3" style={FOOTER_STYLE}>
       {isPortableView ? (
         <>
-          <button onClick={closePortable} className="btn h-7 text-[11px]">稍后</button>
+          <button onClick={closePortable} className="btn h-7 text-[11px]">{uiText("稍后")}</button>
           <button
             onClick={() => { openUrl(PORTABLE_CLOUD_UPDATE_URL).catch(() => undefined); }}
             className="btn h-7 text-[11px]"
           >
-            网盘下载
+            {uiText("网盘下载")}
           </button>
           <button
             onClick={() => { openUrl(PORTABLE_UPDATE_URL).catch(() => undefined); }}
             className="btn btn-primary h-7 text-[11px]"
           >
-            GitHub 下载
+            {uiText("GitHub 下载")}
           </button>
         </>
       ) : isAvailable ? (
         <>
-          <button onClick={dismiss} className="btn h-7 text-[11px]">稍后再说</button>
+          <button onClick={dismiss} className="btn h-7 text-[11px]">{uiText("稍后再说")}</button>
           <button onClick={() => { downloadAndInstall(); }} className="btn btn-primary h-7 text-[11px]">
-            立即更新
+            {uiText("立即更新")}
           </button>
         </>
       ) : isDownloading ? (
-        <button onClick={dismiss} className="btn h-7 text-[11px]">取消下载</button>
+        <button onClick={dismiss} className="btn h-7 text-[11px]">{uiText("取消下载")}</button>
       ) : (
         // relaunch 失败时的兜底关闭入口
-        <button onClick={dismiss} className="btn h-7 text-[11px]">关闭</button>
+        <button onClick={dismiss} className="btn h-7 text-[11px]">{uiText("关闭")}</button>
       )}
     </div>
   );

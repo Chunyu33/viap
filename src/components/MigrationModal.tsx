@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 迁移进度弹窗组件
 // 桌面工具风格：紧凑、克制，与 AppList/CleanupModal 保持一致的视觉语言
 
@@ -30,14 +31,14 @@ interface MigrationModalProps {
 }
 
 const stepLabel: Record<MigrationStep, string> = {
-  idle: '准备中',
-  checking: '检查进程占用',
-  counting: '扫描文件列表',
-  copying: '复制文件中',
-  verifying: '校验完整性',
-  linking: '创建目录链接',
-  success: '迁移完成',
-  error: '迁移失败',
+  idle: uiText("准备中"),
+  checking: uiText("检查进程占用"),
+  counting: uiText("扫描文件列表"),
+  copying: uiText("复制文件中"),
+  verifying: uiText("校验完整性"),
+  linking: uiText("创建目录链接"),
+  success: uiText("迁移完成"),
+  error: uiText("迁移失败"),
 };
 
 export default function MigrationModal({
@@ -47,7 +48,7 @@ export default function MigrationModal({
   message,
   lockedProcesses,
   progress,
-  title = '应用迁移',
+  title = uiText("应用迁移"),
   onCancel,
   onForceContinue,
   onClose,
@@ -88,7 +89,7 @@ export default function MigrationModal({
           <button
             onClick={canClose ? onClose : onRequestClose}
             className="btn btn-ghost btn-icon"
-            aria-label={canClose ? '关闭弹窗' : '取消迁移'}
+            aria-label={canClose ? uiText("关闭弹窗") : uiText("取消迁移")}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -114,7 +115,7 @@ export default function MigrationModal({
               }}
             >
               <Ban className="w-3.5 h-3.5" />
-              取消迁移
+              {uiText("取消迁移")}
             </button>
           )}
 
@@ -129,7 +130,7 @@ export default function MigrationModal({
                 borderColor: 'var(--color-warning)',
               }}
             >
-              跳过此应用，继续批量
+              {uiText("跳过此应用，继续批量")}
             </button>
           )}
 
@@ -155,10 +156,10 @@ export default function MigrationModal({
               }}
             >
               {hasProcessLocks && onForceContinue
-                ? '停止批量迁移'
+                ? uiText("停止批量迁移")
                 : isSuccess
-                ? '完成'
-                : '我知道了'}
+                ? uiText("完成")
+                : uiText("我知道了")}
             </button>
           )}
         </div>
@@ -190,7 +191,7 @@ export default function MigrationModal({
               : 'var(--text-secondary)',
           }}
         >
-          {hasProcessLocks ? '检测到进程占用' : stepText}
+          {hasProcessLocks ? uiText("检测到进程占用") : stepText}
         </span>
       </div>
 
@@ -200,7 +201,7 @@ export default function MigrationModal({
           className="text-center text-xs mb-3"
           style={{ color: 'var(--text-tertiary)' }}
         >
-          正在检测进程占用，检测完成后才会开始复制文件...
+          {uiText("正在检测进程占用，检测完成后才会开始复制文件...")}
         </p>
       )}
 
@@ -245,7 +246,7 @@ export default function MigrationModal({
           style={{ background: 'var(--color-success-light)' }}
         >
           <p className="text-xs" style={{ color: 'var(--color-success)' }}>
-            应用已从新位置正常运行
+            {uiText("应用已从新位置正常运行")}
           </p>
         </div>
       )}
@@ -272,12 +273,12 @@ export default function MigrationModal({
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" style={{ color: 'var(--color-warning)' }} />
             <div className="flex-1 min-w-0">
               <p className="text-xs font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
-                检测到进程占用
+                {uiText("检测到进程占用")}
               </p>
               {/* 批量模式：显示操作引导，确保用户注意到底部按钮 */}
               {onForceContinue && (
                 <p className="text-xs mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-                  请关闭以下进程后点击「跳过」继续批量，或点击「停止」结束批量迁移。
+                  {uiText("请关闭以下进程后点击「跳过」继续批量，或点击「停止」结束批量迁移。")}
                 </p>
               )}
               {/* 进程列表最大高度限制：超过 120px 时可滚动，确保底部按钮始终可见 */}

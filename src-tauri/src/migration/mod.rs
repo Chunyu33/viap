@@ -214,11 +214,11 @@ impl SourceConflict {
     fn into_message(self, source: &str) -> String {
         match self {
             // 前缀协议：前端据此给出中文引导，避免用户看到裸错误
-            SourceConflict::AlreadyLink(existing_target) => format!(
-                "SOURCE_IS_LINK:{existing_target}\n\n\
+            SourceConflict::AlreadyLink(existing_target) => crate::localized_format!("SOURCE_IS_LINK:{existing_target}\n\n\
                  路径 {source} 已经是指向 {existing_target} 的目录链接，说明它此前已经迁移过。\n\n\
                  再次迁移会把目标盘的数据重复复制一份到新位置，旧副本仍留在原处占用空间。\n\
                  如需改变位置，请先在「迁移记录」中还原该项目，然后再重新迁移。",
+                    "SOURCE_IS_LINK:{existing_target}\n\n{source} already links to {existing_target} and was previously migrated.\n\nMoving it again would duplicate the destination data and leave the old copy using disk space.\nRestore the item in Migration History before moving it again.",
                 existing_target = existing_target,
                 source = source,
             ),
@@ -234,7 +234,7 @@ pub(crate) fn detect_source_conflict(source: &Path) -> Option<SourceConflict> {
         return None;
     }
     let existing_target = crate::utils::get_junction_target(source)
-        .unwrap_or_else(|| "未知位置".to_string());
+        .unwrap_or_else(|| crate::i18n::text("未知位置", "unknown location").to_string());
     Some(SourceConflict::AlreadyLink(existing_target))
 }
 
@@ -245,14 +245,15 @@ fn migration_success_message(
     has_updater: bool,
     warning: Option<&str>,
 ) -> String {
-    let mut msg = format!("迁移成功！应用已从 {} 迁移到 {}", source, target);
+    let mut msg = crate::localized_format!("迁移成功！应用已从 {} 迁移到 {}",
+        "Migrated the app from {} to {}", source, target);
     if let Some(w) = warning {
         msg.push_str(&format!("\n\n⚠️ {}", w));
     }
     if has_updater {
         msg.push_str(
-            "\n\n⚠️ 检测到该应用含自动更新组件，更新时会重建安装目录导致链接失效，\n\
-             更新后请在迁移历史中对失效记录执行「重新迁移」修复。",
+            crate::i18n::text("\n\n⚠️ 检测到该应用含自动更新组件，更新时会重建安装目录导致链接失效，\n\
+             更新后请在迁移历史中对失效记录执行「重新迁移」修复。", "\n\n⚠️ This app has an updater that may replace its installation folder and break the link. If that happens, choose Migrate again in Migration History to repair it."),
         );
     }
     msg
@@ -279,7 +280,8 @@ pub fn migrate_app(
         if !source_path.exists() {
             return Ok(MigrationResult {
                 success: false,
-                message: format!("源路径不存在: {}", source),
+                message: crate::localized_format!("源路径不存在: {}",
+                    "Source path does not exist: {}", source),
                 new_path: None,
             });
         }
@@ -287,7 +289,7 @@ pub fn migrate_app(
         if !source_path.is_dir() {
             return Ok(MigrationResult {
                 success: false,
-                message: "源路径必须是一个目录".to_string(),
+                message: crate::i18n::text("源路径必须是一个目录", "The source path must be a folder").to_string(),
                 new_path: None,
             });
         }
@@ -333,14 +335,15 @@ pub fn migrate_app(
         if !target_parent_path.exists() {
             return Ok(MigrationResult {
                 success: false,
-                message: format!("目标路径不存在: {}", target_parent),
+                message: crate::localized_format!("目标路径不存在: {}",
+                    "Destination path does not exist: {}", target_parent),
                 new_path: None,
             });
         }
 
         let folder_name = source_path
             .file_name()
-            .ok_or("无法获取源文件夹名称")?
+            .ok_or(crate::i18n::text("无法获取源文件夹名称", "Could not determine the source folder name"))?
             .to_string_lossy()
             .to_string();
 
@@ -358,8 +361,8 @@ pub fn migrate_app(
         if target_key == source_key || target_key.starts_with(&format!("{}\\", source_key)) {
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "目标路径不能与源路径相同或是其子目录。\n源路径：{}\n目标路径：{}",
+                message: crate::localized_format!("目标路径不能与源路径相同或是其子目录。\n源路径：{}\n目标路径：{}",
+                        "The destination cannot be the source folder or one of its subfolders.\nSource: {}\nDestination: {}",
                     source, target_path_str
                 ),
                 new_path: None,
@@ -416,8 +419,8 @@ pub fn migrate_app(
             {
                 return Ok(MigrationResult {
                     success: false,
-                    message: format!(
-                        "目标路径与源路径相同，拒绝覆盖以保护源数据。\n路径：{}",
+                    message: crate::localized_format!("目标路径与源路径相同，拒绝覆盖以保护源数据。\n路径：{}",
+                            "The source and destination are identical. Refusing to overwrite the source.\nPath: {}",
                         target_path_str
                     ),
                     new_path: None,
@@ -431,10 +434,10 @@ pub fn migrate_app(
                 if let Err(error) = trash::delete(&target_path) {
                     return Ok(MigrationResult {
                         success: false,
-                        message: format!(
-                            "无法把残留目录移入回收站：{}\n\n\
+                        message: crate::localized_format!("无法把残留目录移入回收站：{}\n\n\
                              目录：{}\n原因：{}\n\n\
                              可手动删除该目录后重试，或在设置中关闭「删除文件移入回收站」以允许直接删除。",
+                                "Could not move the existing folder to the Recycle Bin: {}\n\nFolder: {}\nReason: {}\n\nReview its contents before deleting it manually and retrying, or turn off “Move deleted files to the Recycle Bin” in Settings to allow permanent deletion.",
                             target_path_str, target_path_str, error
                         ),
                         new_path: None,
@@ -442,8 +445,8 @@ pub fn migrate_app(
                 }
             } else {
                 fs::remove_dir_all(&target_path)
-                    .map_err(|e| format!(
-                        "无法删除残留目录: {}。请手动删除后重试。原因: {}",
+                    .map_err(|e| crate::localized_format!("无法删除残留目录: {}。请手动删除后重试。原因: {}",
+                            "Could not remove the existing folder {}. Review it before deleting it manually and retrying. Reason: {}",
                         target_path_str, e
                     ))?;
             }
@@ -457,11 +460,11 @@ pub fn migrate_app(
         //      拦截被 explorer/系统服务加载的 DLL（shell extension 等）与被写锁
         //      持有的数据文件——这类文件虽不阻塞复制（读共享），但会导致迁移后
         //      备份目录清理失败，必须在迁移前发现
-        emit_progress(app_handle, &source, 0.0, "checking", "正在检测文件占用...", 0, 0);
+        emit_progress(app_handle, &source, 0.0, "checking", crate::i18n::text("正在检测文件占用...", "Checking for locked files..."), 0, 0);
 
         // 及时响应取消（大目录 WalkDir 可能耗时较长）
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
 
         // 步骤 1: 先构建复制计划，一次遍历同时拿到文件清单、总大小和"是否含 exe"
@@ -527,9 +530,9 @@ pub fn migrate_app(
             if !running.is_empty() {
                 return Ok(MigrationResult {
                     success: false,
-                    message: format!(
-                        "检测到以下程序正在运行，请关闭后重试：\n{}",
-                        running.join("、")
+                    message: crate::localized_format!("检测到以下程序正在运行，请关闭后重试：\n{}",
+                            "The following processes are running. Close them and try again:\n{}",
+                        running.join(crate::i18n::text("、", ", "))
                     ),
                     new_path: None,
                 });
@@ -555,27 +558,27 @@ pub fn migrate_app(
         // 锁探测被取消时其返回值为占位"检测已取消"，此处优先按取消处理，
         // 避免把取消误报成"文件被占用"
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
         if !locked_files.is_empty() {
             // 含 exe 时占用源多为被加载的 DLL，提示注销/重启；否则提示关闭程序
             let hint = if has_exe_in_source {
-                "被占用的文件通常是 .dll 等被资源管理器或系统服务加载的组件，\n\
-                 请注销当前用户或重启系统后重试。"
+                crate::i18n::text("被占用的文件通常是 .dll 等被资源管理器或系统服务加载的组件，\n\
+                 请注销当前用户或重启系统后重试。", "The locked files may be DLLs loaded by Explorer or system services.\nSign out or restart Windows and try again.")
             } else {
-                "请关闭正在使用这些文件的程序（如浏览器、游戏、编辑器等）后重试。"
+                crate::i18n::text("请关闭正在使用这些文件的程序（如浏览器、游戏、编辑器等）后重试。", "Close the apps using these files, such as browsers, games, or editors, then try again.")
             };
             // 独占打开报错码 5（ACL 拒绝）与真占用（32）在这里无法区分，
             // 文案必须同时给出权限修复路径，避免用户白关一轮程序
-            let hint = format!(
-                "{}\n若关闭程序后仍提示相同文件，则可能是权限不足而非占用：\n请以管理员身份运行本程序后重试。",
+            let hint = crate::localized_format!("{}\n若关闭程序后仍提示相同文件，则可能是权限不足而非占用：\n请以管理员身份运行本程序后重试。",
+                    "{}\nIf the same files are still listed after closing the apps, check permissions and try running Viap as administrator.",
                 hint
             );
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "目录中有文件被占用或无访问权限，无法迁移。\n\n\
+                message: crate::localized_format!("目录中有文件被占用或无访问权限，无法迁移。\n\n\
                      涉及的文件：\n{}\n\n{}",
+                        "Some files are locked or inaccessible. Migration cannot continue.\n\nAffected files:\n{}\n\n{}",
                     locked_files
                         .iter()
                         .map(|f| format!("  • {}", f))
@@ -589,7 +592,7 @@ pub fn migrate_app(
 
         // 步骤 0.5.1：及时响应取消（sysinfo 刷新可能较慢）
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
 
         // 步骤 1.5: 空间检查（复用计划里的总大小）
@@ -602,8 +605,8 @@ pub fn migrate_app(
                 Some(available_space) if available_space < required_space => {
                     return Ok(MigrationResult {
                         success: false,
-                        message: format!(
-                            "目标磁盘空间不足。需要: {:.2} GB，可用: {:.2} GB",
+                        message: crate::localized_format!("目标磁盘空间不足。需要: {:.2} GB，可用: {:.2} GB",
+                                "Insufficient destination space. Required: {:.2} GB. Available: {:.2} GB.",
                             required_space as f64 / 1024.0 / 1024.0 / 1024.0,
                             available_space as f64 / 1024.0 / 1024.0 / 1024.0
                         ),
@@ -621,13 +624,13 @@ pub fn migrate_app(
 
         // 步骤 1.1：及时响应取消（get_dir_size_safe 对大目录可能耗时较长）
         if cancel_flag.load(Ordering::Relaxed) {
-            return Err("用户取消了迁移".to_string());
+            return Err(crate::i18n::text("用户取消了迁移", "Migration canceled by user").to_string());
         }
 
         // 步骤 2：同盘迁移走 rename 快路径（原子操作，毫秒级，零数据风险）
         if same_drive {
             emit_progress(app_handle, &source, 50.0, "copying",
-                "同盘迁移，正在移动目录...", source_size, source_size);
+                crate::i18n::text("同盘迁移，正在移动目录...", "Moving folder on the same drive..."), source_size, source_size);
 
             // 崩溃保险：rename 前先记一笔。rename 原子，但 rename 后、链接建好前
             // 崩溃会让原路径消失；journal 保证下次启动能提示数据位置。
@@ -657,9 +660,9 @@ pub fn migrate_app(
                     // 其他错误（目标已存在、权限不足等）不能静默回退，直接报错
                     return Ok(MigrationResult {
                         success: false,
-                        message: format!(
-                            "移动目录失败（错误码 {}）：{}\n\
+                        message: crate::localized_format!("移动目录失败（错误码 {}）：{}\n\
                              如目标路径已存在残留目录，请手动删除后重试。",
+                                "Could not move folder (error {}): {}\nCheck for an existing destination folder before retrying.",
                             e.raw_os_error().unwrap_or(0), e
                         ),
                         new_path: None,
@@ -671,7 +674,7 @@ pub fn migrate_app(
 
             if rename_succeeded {
                 emit_progress(app_handle, &source, 93.0, "linking",
-                    "正在创建目录链接...", source_size, source_size);
+                    crate::i18n::text("正在创建目录链接...", "Creating directory link..."), source_size, source_size);
 
                 match create_directory_link(&target_path, source_path) {
                     Ok(_) => {
@@ -689,7 +692,7 @@ pub fn migrate_app(
                             );
                         }
                         emit_progress(app_handle, &source, 100.0, "done",
-                            "迁移完成", source_size, source_size);
+                            crate::i18n::text("迁移完成", "Migration complete"), source_size, source_size);
                         return Ok(MigrationResult {
                             success: true,
                             message: migration_success_message(&source, &target_path_str, has_updater, record_warning.as_deref()),
@@ -704,8 +707,8 @@ pub fn migrate_app(
                                 crate::storage::pending_migration::clear_pending_migration();
                                 return Ok(MigrationResult {
                                     success: false,
-                                    message: format!(
-                                        "{}\n\n您的数据已完整恢复到：{}",
+                                    message: crate::localized_format!("{}\n\n您的数据已完整恢复到：{}",
+                                            "{}\n\nYour data was restored to: {}",
                                         symlink_err, source
                                     ),
                                     new_path: None,
@@ -720,12 +723,12 @@ pub fn migrate_app(
                                 );
                                 return Ok(MigrationResult {
                                     success: false,
-                                    message: format!(
-                                        "SYMLINK_FAILED_DATA_AT_TARGET:{target}\n\
+                                    message: crate::localized_format!("SYMLINK_FAILED_DATA_AT_TARGET:{target}\n\
                                          创建目录链接失败，自动回滚也未成功。\n\n\
                                          ⚠️ 您的数据完整保存在新位置：{target}\n\n\
                                          请手动执行：mklink /J \"{source}\" \"{target}\"\n\n\
                                          链接失败原因：{symlink_err}",
+                                            "SYMLINK_FAILED_DATA_AT_TARGET:{target}\nLink creation and automatic rollback failed.\n\nYour data is still at: {target}\n\nTo recreate the junction manually, run: mklink /J \"{source}\" \"{target}\"\n\nLink error: {symlink_err}",
                                         target = target_path_str,
                                         source = source,
                                         symlink_err = symlink_err,
@@ -746,7 +749,8 @@ pub fn migrate_app(
         // 步骤 2: 复制文件（带进度上报和取消支持）
         // 先创建目标目录的父目录结构
         fs::create_dir_all(&target_path)
-            .map_err(|e| format!("创建目标目录失败: {}", e))?;
+            .map_err(|e| crate::localized_format!("创建目标目录失败: {}",
+                "Could not create destination folder: {}", e))?;
 
         let (total_size, skipped_size) = match copy_dir(copy_plan, cancel_flag, &reporter) {
             Ok((total, skipped)) => (total, skipped),
@@ -757,8 +761,7 @@ pub fn migrate_app(
                 let user_message = if e.contains("拒绝访问") || e.contains("Access is denied")
                     || e.contains("os error 5") || e.contains("permission denied")
                 {
-                    format!(
-                        "复制失败：部分文件被 Windows 系统内核映射，无法在运行时复制。\n\n\
+                    crate::localized_format!("复制失败：部分文件被 Windows 系统内核映射，无法在运行时复制。\n\n\
                          常见原因：开发工具（Visual Studio、JetBrains 等）的编译器、\
                          语言服务进程（MSBuild、VBCSCompiler、ServiceHub 等）仍在后台运行。\n\n\
                          解决方案：\n\
@@ -766,7 +769,8 @@ pub fn migrate_app(
                          2. 打开任务管理器，结束所有 MSBuild、VBCSCompiler、\
                          ServiceHub、dotnet 相关进程\n\
                          3. 等待 10 秒后重试\n\n\
-                         原始错误：{}", e
+                         原始错误：{}",
+                            "Windows could not copy files mapped by running processes.\n\nDevelopment tools may still be running compilers or language services in the background.\n\nClose all IDE windows and tray processes. In Task Manager, check for MSBuild, VBCSCompiler, ServiceHub, and dotnet processes associated with your projects. Wait ten seconds, then try again.\n\nOriginal error: {}", e
                     )
                 } else {
                     e
@@ -787,10 +791,10 @@ pub fn migrate_app(
             let _ = remove_directory_robust(&target_path);
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "目录遍历失败：源目录 {} 预扫描有 {} 字节内容，但遍历时未发现任何可复制文件。\n\
+                message: crate::localized_format!("目录遍历失败：源目录 {} 预扫描有 {} 字节内容，但遍历时未发现任何可复制文件。\n\
                      这通常是因为目录权限限制或文件系统特殊属性导致的。\n\
                      建议：以管理员身份运行本程序后重试。",
+                        "No files could be copied from {}, although the initial scan found {} bytes.\nPermissions or special file-system attributes may prevent access. Try running Viap as administrator.",
                     source,
                     source_size
                 ),
@@ -800,7 +804,7 @@ pub fn migrate_app(
 
         // 步骤 3: 完整性校验
         // 使用实际复制量（去除跳过文件）作为预期基准，避免权限拒绝文件导致误报
-        emit_progress(app_handle, &source, 90.0, "verifying", "正在校验文件完整性...", source_size, source_size);
+        emit_progress(app_handle, &source, 90.0, "verifying", crate::i18n::text("正在校验文件完整性...", "Verifying file integrity..."), source_size, source_size);
 
         let target_size = utils::get_dir_size_safe(&target_path);
         let expected_target = total_size.saturating_sub(skipped_size);
@@ -813,8 +817,8 @@ pub fn migrate_app(
             let _ = remove_directory_robust(&target_path);
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "文件完整性校验失败。预期: {} 字节，实际: {} 字节，跳过: {} 字节",
+                message: crate::localized_format!("文件完整性校验失败。预期: {} 字节，实际: {} 字节，跳过: {} 字节",
+                        "File verification failed. Expected {} bytes, found {} bytes, skipped {} bytes.",
                     expected_target, target_size, skipped_size
                 ),
                 new_path: None,
@@ -830,11 +834,11 @@ pub fn migrate_app(
         // 失败不中止迁移 —— 数据已经复制完成，源目录尚未删除，此刻回滚代价远大于收益。
         let acl_warning = if matches!(record_type, MigrationRecordType::App) {
             ensure_app_container_access(&target_path).err().map(|e| {
-                format!(
-                    "目标目录权限补全失败，Electron 类应用可能无法启动。\n\
+                crate::localized_format!("目标目录权限补全失败，Electron 类应用可能无法启动。\n\
                      如遇到应用双击没反应，请为 {} 手动添加\
                      「ALL APPLICATION PACKAGES」的读取权限。\n\
                      失败原因：{}",
+                        "Could not grant all destination permissions. Electron apps may fail to start.\nIf an app fails to open, grant ALL APPLICATION PACKAGES read access to {}.\nReason: {}",
                     target_path.display(),
                     e
                 )
@@ -847,18 +851,18 @@ pub fn migrate_app(
         // 不能直接 remove_dir_all：目录删除不是事务操作，遇到 uTools 等被占用文件时，
         // Windows 可能已经删掉部分文件才返回失败。先改名为同父目录临时备份，失败时
         // 源目录仍保持完整；链接确认成功后才清理备份，整个切换过程不会暴露半目录。
-        emit_progress(app_handle, &source, 93.0, "linking", "正在创建目录链接...", source_size, source_size);
+        emit_progress(app_handle, &source, 93.0, "linking", crate::i18n::text("正在创建目录链接...", "Creating directory link..."), source_size, source_size);
 
         if let Err(e) = preflight_directory_link(&target_path, source_path) {
             // 预检失败时源目录仍在，只清理本次创建的目标副本。
             let _ = remove_directory_robust(&target_path);
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "创建目录链接预检失败，迁移中止。\n\
+                message: crate::localized_format!("创建目录链接预检失败，迁移中止。\n\
                      已自动清理目标副本，原数据完好无损。\n\n\
                      失败原因：{}\n\n\
                      建议：以管理员身份运行本程序后重试。",
+                        "Link preflight failed. Migration stopped.\nThe destination copy was cleaned up and the original data is intact.\n\nReason: {}\n\nTry running Viap as administrator.",
                     e
                 ),
                 new_path: None,
@@ -871,8 +875,8 @@ pub fn migrate_app(
                 let _ = remove_directory_robust(&target_path);
                 return Ok(MigrationResult {
                     success: false,
-                    message: format!(
-                        "迁移中止：无法准备安全切换。\n\n{}\n\n原数据仍完整保留。",
+                    message: crate::localized_format!("迁移中止：无法准备安全切换。\n\n{}\n\n原数据仍完整保留。",
+                            "Migration stopped before the folder switch.\n\n{}\n\nYour original data is intact.",
                         e
                     ),
                     new_path: None,
@@ -893,8 +897,7 @@ pub fn migrate_app(
             crate::storage::pending_migration::clear_pending_migration();
             return Ok(MigrationResult {
                 success: false,
-                message: format!(
-                    "迁移中止：原目录仍被其他程序占用，未删除任何源文件。\n\
+                message: crate::localized_format!("迁移中止：原目录仍被其他程序占用，未删除任何源文件。\n\
                      已自动清理目标副本，原数据完好无损。\n\n\
                      失败路径：{}\n\
                      失败原因：{}\n\n\
@@ -902,6 +905,7 @@ pub fn migrate_app(
                      • 文件被程序占用 → 关闭相关程序（浏览器、游戏、编辑器等）后重试\n\
                      • 权限不足 → 以管理员身份运行本程序后重试\n\
                      • 只读保护 → 以管理员身份运行后程序会自动解除只读属性",
+                        "The original folder is still in use. Migration stopped before removing any source files. The destination copy was cleaned up.\n\nPath: {}\nReason: {}\n\nClose apps using the files and try again. For permission or read-only errors, run Viap as administrator and retry.",
                     source, e
                 ),
                 new_path: None,
@@ -917,18 +921,19 @@ pub fn migrate_app(
                         Ok(()) => {
                             let _ = remove_directory_robust(&target_path);
                             crate::storage::pending_migration::clear_pending_migration();
-                            format!("原数据已完整恢复到：{}", source)
+                            crate::localized_format!("原数据已完整恢复到：{}",
+                                "Original data restored to: {}", source)
                         }
-                        Err(restore_error) => format!(
-                            "自动恢复未完成。原数据备份仍保留在：{}；恢复原因：{}",
+                        Err(restore_error) => crate::localized_format!("自动恢复未完成。原数据备份仍保留在：{}；恢复原因：{}",
+                                "Automatic restore did not finish. Original backup kept at: {}. Reason: {}",
                             backup_path.display(),
                             restore_error
                         ),
                     };
                     return Ok(MigrationResult {
                         success: false,
-                        message: format!(
-                            "目录链接确认失败，迁移已中止。\n\n{}\n\n{}",
+                        message: crate::localized_format!("目录链接确认失败，迁移已中止。\n\n{}\n\n{}",
+                                "Could not verify the directory link. Migration stopped.\n\n{}\n\n{}",
                             verify_error, restore_message
                         ),
                         new_path: Some(target_path_str.clone()),
@@ -942,17 +947,17 @@ pub fn migrate_app(
                     .err()
                     .map(|e| {
                         if schedule_remove_on_reboot(&backup_path) {
-                            format!(
-                                "临时备份目录清理失败（文件被占用），已安排在下次重启时自动删除。\n\
+                            crate::localized_format!("临时备份目录清理失败（文件被占用），已安排在下次重启时自动删除。\n\
                                  残留目录：{}。",
+                                    "The temporary backup is in use and is scheduled for deletion at the next restart.\nFolder: {}",
                                 backup_path.display()
                             )
                         } else {
-                            format!(
-                                "临时备份目录清理失败，仍保留在：{}。\n\
+                            crate::localized_format!("临时备份目录清理失败，仍保留在：{}。\n\
                                  原因：{}。\n\
                                  该目录已被扫描过滤，不会被识别为新应用；\n\
                                  其中被占用的文件通常在注销或重启系统后释放，届时可手动删除此目录。",
+                                    "Could not clean up the temporary backup at {}.\nReason: {}\nIt is excluded from app scans. After signing out or restarting Windows, check the backup before deleting it manually.",
                                 backup_path.display(),
                                 e
                             )
@@ -974,7 +979,7 @@ pub fn migrate_app(
                 // 链接与历史都已就绪，切换完成，清掉崩溃兜底日志
                 crate::storage::pending_migration::clear_pending_migration();
 
-                emit_progress(app_handle, &source, 100.0, "done", "迁移完成", source_size, source_size);
+                emit_progress(app_handle, &source, 100.0, "done", crate::i18n::text("迁移完成", "Migration complete"), source_size, source_size);
 
                 // 备份清理、权限补全、记录写入失败的警告合并成一段，
                 // 避免成功文案里出现多个独立告警块
@@ -1018,8 +1023,8 @@ pub fn migrate_app(
                         let _ = remove_directory_robust(&target_path);
                         Ok(MigrationResult {
                             success: false,
-                            message: format!(
-                                "{}\n\n您的数据已完整恢复到：{}",
+                            message: crate::localized_format!("{}\n\n您的数据已完整恢复到：{}",
+                                    "{}\n\nYour data was restored to: {}",
                                 symlink_err, source
                             ),
                             new_path: None,
@@ -1034,8 +1039,7 @@ pub fn migrate_app(
                         );
                         Ok(MigrationResult {
                             success: false,
-                            message: format!(
-                                "SYMLINK_FAILED_DATA_AT_TARGET:{target}\n\
+                            message: crate::localized_format!("SYMLINK_FAILED_DATA_AT_TARGET:{target}\n\
                                  创建目录链接失败，自动恢复也未完成。\n\n\
                                  ⚠️ 数据副本仍完整保存在：{target}\n\
                                  原目录备份仍保留在：{backup}\n\n\
@@ -1043,6 +1047,7 @@ pub fn migrate_app(
                                  会自动继续尝试把备份还原回原路径。\n\n\
                                  链接失败原因：{symlink_err}\n\
                                  恢复失败原因：{restore_err}",
+                                    "SYMLINK_FAILED_DATA_AT_TARGET:{target}\nLink creation and automatic restore did not finish.\n\nYour data copy is at: {target}\nThe original backup is at: {backup}\n\nKeep both folders. Close apps using these files and restart Viap to retry restoring the backup to its original path.\n\nLink error: {symlink_err}\nRestore error: {restore_err}",
                                 target = target_path_str,
                                 backup = backup_path.display(),
                                 symlink_err = symlink_err,
@@ -1060,7 +1065,7 @@ pub fn migrate_app(
     {
         Ok(MigrationResult {
             success: false,
-            message: "迁移功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("迁移功能仅支持 Windows 系统", "Migration is available only on Windows").to_string(),
             new_path: None,
         })
     }
@@ -1085,9 +1090,9 @@ fn save_migration_record_with_retry(
         return None;
     }
     log_warn!("migration", "保存迁移记录失败(重试后仍失败): {} -> {}", source, target);
-    Some(format!(
-        "迁移记录写入失败，迁移历史中将看不到这次迁移。\n\
-         如需还原，请使用迁移记录页的「链接识别重建」修复。"
+    Some(crate::localized_format!("迁移记录写入失败，迁移历史中将看不到这次迁移。\n\
+         如需还原，请使用迁移记录页的「链接识别重建」修复。",
+            "Could not save this migration to history.\nTo restore it later, use Recover records in Migration History to scan for directory links."
     ))
 }
 

@@ -50,9 +50,11 @@ pub(crate) fn save_all(apps: &[MigratedAppEntry]) -> Result<(), String> {
     let path = metadata_file_path();
     let storage = MigratedAppStorage { apps: apps.to_vec() };
     let json = serde_json::to_string_pretty(&storage)
-        .map_err(|e| format!("序列化元数据失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("序列化元数据失败: {}",
+            "Could not serialize metadata: {}", e))?;
     fs::write(&path, &json)
-        .map_err(|e| format!("写入元数据文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("写入元数据文件失败: {}",
+            "Could not write metadata file: {}", e))?;
     // 数据目录被误删时兜底元数据同样会丢，落盘后同步镜像一份
     crate::storage::mirror::mirror_migrated_apps(apps);
     Ok(())

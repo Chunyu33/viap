@@ -30,8 +30,8 @@ pub fn get_disk_usage() -> Result<Vec<DiskUsage>, String> {
 
         let disk_name = disk.name().to_string_lossy().to_string();
         let name = if disk_name.is_empty() {
-            if mount_point.starts_with("C:") { "系统".to_string() }
-            else { "本地磁盘".to_string() }
+            if mount_point.starts_with("C:") { crate::i18n::text("系统", "System").to_string() }
+            else { crate::i18n::text("本地磁盘", "Local disk").to_string() }
         } else {
             disk_name
         };
@@ -56,7 +56,7 @@ pub fn get_disk_usage() -> Result<Vec<DiskUsage>, String> {
     });
 
     if result.is_empty() {
-        Err("无法获取磁盘信息".to_string())
+        Err(crate::i18n::text("无法获取磁盘信息", "Could not read disk information").to_string())
     } else {
         Ok(result)
     }

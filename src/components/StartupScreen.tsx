@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 import { ShieldCheck } from 'lucide-react';
 
 /**
@@ -16,7 +17,7 @@ export default function StartupScreen() {
       // 那样玻璃外观下 body 那层光斑（复用自同一条 CSS 规则）就透不过来了。
       style={{ backgroundColor: 'var(--bg-startup)', color: 'var(--text-primary)' }}
       role="status"
-      aria-label="Viap 正在启动"
+      aria-label={uiText("Viap 正在启动")}
     >
       <div className="startup-glow" aria-hidden="true" />
       <div className="relative flex flex-col items-center">
@@ -30,14 +31,14 @@ export default function StartupScreen() {
         </div>
         <div className="mt-5 text-xl font-semibold tracking-wide">Viap</div>
         <div className="mt-2 text-xs" style={{ color: 'var(--text-secondary)' }}>
-          正在准备应用管理
+          {uiText("正在准备应用管理")}
         </div>
         <div className="startup-progress mt-7" aria-hidden="true">
           <span />
         </div>
         <div className="mt-4 flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
           <ShieldCheck className="h-3.5 w-3.5" />
-          <span>正在加载本地缓存与磁盘信息</span>
+          <span>{uiText("正在加载本地缓存与磁盘信息")}</span>
         </div>
       </div>
     </div>

@@ -37,6 +37,10 @@ Viap is designed to keep a usable data copy until the migration switch has been 
 - Microsoft Store, UWP, MSIX, system components, browser installations, and GPU drivers should be handled by Windows or their vendor tools instead.
 - Use local NTFS drives. Network drives and unsupported file systems are not migration targets.
 
+## Interface language
+
+Choose **English** or **简体中文** when you run the Windows installer. Viap uses the selected language on first launch. To change it later, open **Settings → Appearance → App language** and reopen Viap. Portable installations use the Windows display language until you choose a preference.
+
 ## Portable and Installer Builds
 
 - **Standard installer**: installed application with update support.
