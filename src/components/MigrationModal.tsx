@@ -71,7 +71,8 @@ export default function MigrationModal({
       isOpen={isOpen}
       onClose={onClose}
       width={400}
-      maxHeight="90vh"
+      // maxHeight 用默认值（640px / 视口余量）：之前传 90vh，迁移失败的长错误信息
+      // 会把弹窗撑到几乎占满整屏；默认值足够展示内容，超出部分由 body 内部滚动
       // 迁移进行中不允许点遮罩或按 Esc 直接关闭：那条路径没有二次确认，
       // 必须走标题栏 X（迁移中会先弹确认）才能取消，避免误触中断迁移。
       closeOnOverlay={canClose}

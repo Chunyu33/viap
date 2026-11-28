@@ -245,6 +245,15 @@ html.glass .glass-card {
   -webkit-backdrop-filter: blur(14px) saturate(150%);
 }
 
+/* 设置页「已节省」汇总卡：普通模式下是品牌色浅底（.stats-card），
+   玻璃形态下实色色块会从整片玻璃里突兀地凸出来。
+   玻璃底（--bg-content）上用 background-image 叠一层极淡的品牌色，
+   保留强调意味但不破坏通透感；具体度优于 .glass-card，必须带 .stats-card 才能压住上面的底色。 */
+html.glass .glass-card.stats-card {
+  background-color: var(--bg-content);
+  background-image: linear-gradient(rgba(7, 193, 96, 0.12), rgba(7, 193, 96, 0.12));
+}
+
 /* 控件统一圆角：搜索框、下拉、按钮共用同一档。
    玻璃形态下这三者的原始圆角分别是 4px(rounded) / 6px(rounded-md) / 8px(--radius-sm)，
    同一行里并排时肉眼可辨，统一后才是同一种设计语言。

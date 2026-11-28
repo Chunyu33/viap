@@ -143,6 +143,13 @@
   color: var(--color-primary);
 }
 
+/* 设置页顶部的「已节省」汇总卡。
+   底色单独成类而不是写在元素内联样式里：液态玻璃外观下需要由 glass.css
+   覆盖成玻璃底叠品牌色，内联样式的优先级会顶掉任何外观覆写。 */
+.stats-card {
+  background: var(--color-primary-light);
+}
+
 .badge-success {
   background: var(--color-success-light);
   color: var(--color-success);

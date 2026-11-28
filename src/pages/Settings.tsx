@@ -459,9 +459,10 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
       {/* 单列居中：宽度按窗口比例（并给窄窗口留最小可用宽度），不做分栏 */}
       <div className="flex flex-col gap-4" style={{ width: 'max(560px, 62%)', margin: '0 auto' }}>
 
-        {/* stats summary — 绿色强调分隔线 + 柔和背景 */}
+        {/* stats summary — 绿色强调分隔线；底色走 .stats-card，
+            液态玻璃外观下由 glass.css 换成玻璃底叠品牌色，避免实色色块格格不入 */}
         {stats && stats.active_migrations > 0 && (
-          <div className="relative rounded-lg overflow-hidden" style={{ background: 'var(--color-primary-light)' }}>
+          <div className="relative rounded-lg overflow-hidden glass-card stats-card">
             {/* 左侧强调线 */}
             <div className="absolute left-0 top-0 bottom-0 w-1" style={{ background: 'var(--color-primary)' }} />
             <div className="flex items-center gap-6 py-4 px-5 text-[12px]">
