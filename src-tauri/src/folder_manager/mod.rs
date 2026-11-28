@@ -246,10 +246,19 @@ pub async fn migrate_large_folder(
     let confirmed = user_confirmed_warning.unwrap_or(false);
 
     state.cancel_flag.store(false, Ordering::SeqCst);
+    // 与应用迁移/恢复入口共用同一把操作锁，防止交叉执行踩踏共享状态
+    let _lock = match utils::try_acquire_operation_lock() {
+        Ok(guard) => guard,
+        Err(msg) => return Ok(MigrationResult {
+            success: false, message: msg, new_path: None,
+        }),
+    };
     let cancel_flag = state.cancel_flag.clone();
     let handle = app_handle.clone();
 
     let result = tauri::async_runtime::spawn_blocking(move || {
+        // 锁守卫移入阻塞线程，持有到迁移结束，提前返回时自动释放
+        let _lock = _lock;
         crate::migration::migrate_app(
             folder_name, source_path, target_dir, &cancel_flag, &handle,
             MigrationRecordType::LargeFolder, force, confirmed,
@@ -375,8 +384,8 @@ pub async fn restore_large_folder(
             });
         }
 
-        // 获取全局恢复锁，防止与 restore_app 或其他恢复任务并发
-        let _guard = match utils::try_acquire_restore_lock() {
+        // 获取全局操作锁，防止与迁移或其他恢复任务并发（迁移与恢复共用一把锁）
+        let _guard = match utils::try_acquire_operation_lock() {
             Ok(guard) => guard,
             Err(msg) => return Ok(MigrationResult {
                 success: false, message: msg, new_path: None,

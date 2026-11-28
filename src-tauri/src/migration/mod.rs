@@ -81,13 +81,14 @@ pub struct MigrationProgressEvent {
 }
 
 /// 获取指定磁盘的可用空间
-/// 使用最长前缀匹配，避免多挂载点场景（如 WSL/Subst 虚拟盘）
-/// 回退到错误磁盘
-fn get_available_space(path: &Path) -> u64 {
+/// 使用最长前缀匹配，避免多挂载点场景（如 WSL/Subst 虚拟盘）回退到错误磁盘。
+/// sysinfo 匹配不到时（部分可移动设备/虚拟卷）用 GetDiskFreeSpaceExW 直接查询；
+/// 两者都拿不到才返回 None，调用方据此跳过预检而不是误报“空间不足”。
+fn get_available_space(path: &Path) -> Option<u64> {
     let disks = Disks::new_with_refreshed_list();
     let path_str = path.to_string_lossy().to_uppercase();
 
-    disks.list()
+    let from_sysinfo = disks.list()
         .iter()
         .filter_map(|disk| {
             let mount = disk.mount_point().to_string_lossy().to_uppercase();
@@ -103,8 +104,39 @@ fn get_available_space(path: &Path) -> u64 {
             }
         })
         .max_by_key(|(len, _)| *len) // 选最长（最具体）的挂载点匹配
-        .map(|(_, space)| space)
-        .unwrap_or(0)
+        .map(|(_, space)| space);
+    if from_sysinfo.is_some() {
+        return from_sysinfo;
+    }
+    get_available_space_win32(path)
+}
+
+/// Win32 直接查询可用空间：sysinfo 的磁盘列表对部分可移动设备/虚拟卷覆盖不全
+#[cfg(windows)]
+fn get_available_space_win32(path: &Path) -> Option<u64> {
+    let path_wide = crate::utils::to_extended_length_wide(path);
+    let mut free_to_caller: u64 = 0;
+    let mut total_bytes: u64 = 0;
+    let mut free_total: u64 = 0;
+    let result = unsafe {
+        windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            windows::core::PCWSTR(path_wide.as_ptr()),
+            Some(&mut free_to_caller),
+            Some(&mut total_bytes),
+            Some(&mut free_total),
+        )
+    };
+    if result.is_ok() {
+        Some(free_to_caller)
+    } else {
+        None
+    }
+}
+
+/// 非 Windows 平台回退：无 Win32 查询，视为查不到（调用方跳过预检）
+#[cfg(not(windows))]
+fn get_available_space_win32(_path: &Path) -> Option<u64> {
+    None
 }
 
 /// 发送进度事件到前端
@@ -315,12 +347,19 @@ pub fn migrate_app(
         let target_path = target_parent_path.join(&folder_name);
         let target_path_str = target_path.to_string_lossy().to_string();
 
-        // 防止 target 是 source 的子目录（会导致 WalkDir 无限递归写满磁盘）
-        if target_path.starts_with(source_path) {
+        // 防止 target 与 source 相同或 target 是 source 的子目录（会导致 WalkDir
+        // 无限递归写满磁盘，或把源目录本身当成残留覆盖删除）。
+        // Windows 路径不区分大小写，而 Path::starts_with 是大小写敏感的组件比较：
+        // 源路径来自注册表（可能小写盘符）、目标父目录来自选择器（规范大小写）时，
+        // 两者实际是同一目录却绕过守卫，用户确认覆盖后会删掉源目录本身。
+        // 比较前统一小写并去掉尾部分隔符，杜绝大小写与分隔符差异绕过。
+        let source_key = crate::folder_manager::normalize_path_for_compare(&source);
+        let target_key = crate::folder_manager::normalize_path_for_compare(&target_path_str);
+        if target_key == source_key || target_key.starts_with(&format!("{}\\", source_key)) {
             return Ok(MigrationResult {
                 success: false,
                 message: format!(
-                    "目标路径不能是源路径的子目录。\n源路径：{}\n目标路径：{}",
+                    "目标路径不能与源路径相同或是其子目录。\n源路径：{}\n目标路径：{}",
                     source, target_path_str
                 ),
                 new_path: None,
@@ -365,6 +404,22 @@ pub fn migrate_app(
                 return Ok(MigrationResult {
                     success: false,
                     message: format!("JUNCTION_LOOP:{}", target_path_str),
+                    new_path: None,
+                });
+            }
+
+            // 最后防线：无论前面的守卫被何种别名形态绕过，清理对象都不能是源目录本身。
+            // 覆盖删除针对的是上次迁移留下的残留目录；源目录与目标是同一路径时
+            // （大小写/分隔符差异的别名形态）删除目标等于删除源数据。
+            if crate::folder_manager::normalize_path_for_compare(&target_path_str)
+                == crate::folder_manager::normalize_path_for_compare(&source)
+            {
+                return Ok(MigrationResult {
+                    success: false,
+                    message: format!(
+                        "目标路径与源路径相同，拒绝覆盖以保护源数据。\n路径：{}",
+                        target_path_str
+                    ),
                     new_path: None,
                 });
             }
@@ -445,7 +500,12 @@ pub fn migrate_app(
             // 拦截正在运行的应用本体（exe 被内存映射时独占锁探测检测不到）
             let mut sys = sysinfo::System::new_all();
             sys.refresh_all();
-            let source_lower = source.to_lowercase();
+            // 前缀比较必须带路径分隔符边界：不带的话 C:\apps\foo 会误匹配
+            // C:\apps\foobar\game.exe，把无关的正在运行的程序当成占用
+            let source_prefix = format!(
+                "{}\\",
+                source.trim_end_matches('\\').to_lowercase().replace('/', "\\")
+            );
             let running: Vec<String> = sys
                 .processes()
                 .values()
@@ -454,7 +514,7 @@ pub fn migrate_app(
                         if exe
                             .to_string_lossy()
                             .to_lowercase()
-                            .starts_with(&source_lower)
+                            .starts_with(&source_prefix)
                         {
                             Some(p.name().to_string_lossy().to_string())
                         } else {
@@ -505,11 +565,17 @@ pub fn migrate_app(
             } else {
                 "请关闭正在使用这些文件的程序（如浏览器、游戏、编辑器等）后重试。"
             };
+            // 独占打开报错码 5（ACL 拒绝）与真占用（32）在这里无法区分，
+            // 文案必须同时给出权限修复路径，避免用户白关一轮程序
+            let hint = format!(
+                "{}\n若关闭程序后仍提示相同文件，则可能是权限不足而非占用：\n请以管理员身份运行本程序后重试。",
+                hint
+            );
             return Ok(MigrationResult {
                 success: false,
                 message: format!(
-                    "目录中有文件正被其他程序占用，无法迁移。\n\n\
-                     被占用的文件：\n{}\n\n{}",
+                    "目录中有文件被占用或无访问权限，无法迁移。\n\n\
+                     涉及的文件：\n{}\n\n{}",
                     locked_files
                         .iter()
                         .map(|f| format!("  • {}", f))
@@ -529,20 +595,27 @@ pub fn migrate_app(
         // 步骤 1.5: 空间检查（复用计划里的总大小）
         // 同盘是 rename：数据不复制、不占额外空间，因此不能因为"剩余空间不足"而拒绝
         if !same_drive {
-            let available_space = get_available_space(target_parent_path);
             // 1.2× 源大小 + 100MB 最小预留，避免目标盘被填满
             let required_space = (source_size as f64 * 1.2) as u64 + 100 * 1024 * 1024;
 
-            if available_space < required_space {
-                return Ok(MigrationResult {
-                    success: false,
-                    message: format!(
-                        "目标磁盘空间不足。需要: {:.2} GB，可用: {:.2} GB",
-                        required_space as f64 / 1024.0 / 1024.0 / 1024.0,
-                        available_space as f64 / 1024.0 / 1024.0 / 1024.0
-                    ),
-                    new_path: None,
-                });
+            match get_available_space(target_parent_path) {
+                Some(available_space) if available_space < required_space => {
+                    return Ok(MigrationResult {
+                        success: false,
+                        message: format!(
+                            "目标磁盘空间不足。需要: {:.2} GB，可用: {:.2} GB",
+                            required_space as f64 / 1024.0 / 1024.0 / 1024.0,
+                            available_space as f64 / 1024.0 / 1024.0 / 1024.0
+                        ),
+                        new_path: None,
+                    });
+                }
+                // 查不到可用空间时不拦截：误报“空间不足”会挡住本可完成的迁移，
+                // 复制中途真满盘时 map_copy_error 会给出明确的 112 错误提示
+                None => {
+                    log_warn!("migration", "无法确定目标盘可用空间，跳过空间预检: {}", target_parent_path.display());
+                }
+                Some(_) => {}
             }
         }
 
@@ -555,6 +628,24 @@ pub fn migrate_app(
         if same_drive {
             emit_progress(app_handle, &source, 50.0, "copying",
                 "同盘迁移，正在移动目录...", source_size, source_size);
+
+            // 崩溃保险：rename 前先记一笔。rename 原子，但 rename 后、链接建好前
+            // 崩溃会让原路径消失；journal 保证下次启动能提示数据位置。
+            // 备份路径只是占位（同盘快路径没有备份目录，该路径从未创建），
+            // 恢复逻辑会走“原路径与备份都不存在 → 提示数据可能在目标位置”分支。
+            let rename_backup_placeholder = target_parent_path.join(format!(
+                ".viap_migration_backup_norename_{}_{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0)
+            ));
+            crate::storage::pending_migration::record_pending_migration(
+                source_path,
+                &target_path,
+                &rename_backup_placeholder,
+            );
 
             let rename_succeeded = if let Err(e) = fs::rename(source_path, &target_path) {
                 // os error 17 = ERROR_NOT_SAME_DEVICE，跨盘 rename 的预期失败，回退到复制模式
@@ -585,11 +676,13 @@ pub fn migrate_app(
                 match create_directory_link(&target_path, source_path) {
                     Ok(_) => {
                         let is_app = matches!(record_type, MigrationRecordType::App);
-                        if let Err(e) = crate::storage::history::add_migration_record(
+                        // 链接已建好，切换完成，清掉崩溃保险日志
+                        crate::storage::pending_migration::clear_pending_migration();
+                        // 记录写入失败重试一次：记录缺失会让这次迁移在界面上“消失”、
+                        // 无法从迁移记录恢复，必须让用户知道并给出补救路径
+                        let record_warning = save_migration_record_with_retry(
                             &app_name, &source, &target_path_str, source_size, record_type,
-                        ) {
-                            log_warn!("migration", "保存迁移记录失败: {}", e);
-                        }
+                        );
                         if is_app {
                             crate::storage::migrated_app_metadata::add_migrated_app(
                                 &app_name, &source, &target_path_str,
@@ -599,7 +692,7 @@ pub fn migrate_app(
                             "迁移完成", source_size, source_size);
                         return Ok(MigrationResult {
                             success: true,
-                            message: migration_success_message(&source, &target_path_str, has_updater, None),
+                            message: migration_success_message(&source, &target_path_str, has_updater, record_warning.as_deref()),
                             new_path: Some(target_path_str),
                         });
                     }
@@ -607,6 +700,8 @@ pub fn migrate_app(
                         let rollback = fs::rename(&target_path, source_path);
                         match rollback {
                             Ok(_) => {
+                                // 回滚成功，数据回到原位置，清掉崩溃保险日志
+                                crate::storage::pending_migration::clear_pending_migration();
                                 return Ok(MigrationResult {
                                     success: false,
                                     message: format!(
@@ -617,6 +712,8 @@ pub fn migrate_app(
                                 });
                             }
                             Err(rename_back_err) => {
+                                // 保留 journal：数据完整在 target，下次启动会提示数据位置；
+                                // 此处清掉会让“源缺失+数据在目标”失去唯一线索
                                 orbit_log!("ERROR", "migration",
                                     "同盘快路径：链接创建失败且 rename 回滚失败。link_err={}, rename_err={}, data_at={}",
                                     symlink_err, rename_back_err, target_path_str
@@ -640,7 +737,10 @@ pub fn migrate_app(
                     }
                 }
             }
-            // 仅跨盘错误走到这里，继续执行下方的全量复制流程
+            // 仅跨盘错误走到这里，继续执行下方的全量复制流程。
+            // 同盘快路径的 journal 记录随之作废（源目录仍在，复制流程在切换前
+            // 会重新记录自己的 journal），先清掉避免残留误导下次启动的恢复逻辑。
+            crate::storage::pending_migration::clear_pending_migration();
         }
 
         // 步骤 2: 复制文件（带进度上报和取消支持）
@@ -859,17 +959,11 @@ pub fn migrate_app(
                         }
                     });
 
-                // 步骤 6: 写入迁移历史
+                // 步骤 6: 写入迁移历史（失败自动重试一次，仍失败时并入用户提示）
                 let is_app = matches!(record_type, MigrationRecordType::App);
-                if let Err(e) = crate::storage::history::add_migration_record(
-                    &app_name,
-                    &source,
-                    &target_path_str,
-                    source_size,
-                    record_type,
-                ) {
-                    log_warn!("migration", "保存迁移记录失败: {}", e);
-                }
+                let record_warning = save_migration_record_with_retry(
+                    &app_name, &source, &target_path_str, source_size, record_type,
+                );
                 // 写入兜底元数据：仅对应用类型记录，确保扫描器遗漏时仍能识别
                 if is_app {
                     crate::storage::migrated_app_metadata::add_migrated_app(
@@ -882,12 +976,22 @@ pub fn migrate_app(
 
                 emit_progress(app_handle, &source, 100.0, "done", "迁移完成", source_size, source_size);
 
-                // 备份清理与权限补全的警告合并成一段，避免成功文案里出现多个独立告警块
-                let extra_warning = match (cleanup_warning.as_deref(), acl_warning.as_deref()) {
-                    (None, None) => None,
-                    (Some(cleanup), None) => Some(cleanup.to_string()),
-                    (None, Some(acl)) => Some(acl.to_string()),
-                    (Some(cleanup), Some(acl)) => Some(format!("{}\n\n{}", cleanup, acl)),
+                // 备份清理、权限补全、记录写入失败的警告合并成一段，
+                // 避免成功文案里出现多个独立告警块
+                let mut warnings: Vec<String> = Vec::new();
+                if let Some(warning) = record_warning {
+                    warnings.push(warning);
+                }
+                if let Some(warning) = cleanup_warning {
+                    warnings.push(warning);
+                }
+                if let Some(warning) = acl_warning {
+                    warnings.push(warning);
+                }
+                let extra_warning = if warnings.is_empty() {
+                    None
+                } else {
+                    Some(warnings.join("\n\n"))
                 };
 
                 let success_msg = migration_success_message(
@@ -905,10 +1009,12 @@ pub fn migrate_app(
             }
             Err(symlink_err) => {
                 // 链接创建失败时，源目录仍在临时备份中；先恢复原目录，再清理目标副本。
-                // 两种结局（恢复成功 / 保留副本）都不需要下次启动再兜底，直接清日志
-                crate::storage::pending_migration::clear_pending_migration();
+                // 恢复成功才清除中断日志；恢复失败时必须保留 journal，下次启动的
+                // 自动还原会继续尝试——此时清日志会让备份目录变成无人认领的孤儿，
+                // 之后同父目录的任何一次恢复都可能把它当残留备份删掉（数据丢失）。
                 match restore_source_from_backup(source_path, &backup_path, &target_path) {
                     Ok(()) => {
+                        crate::storage::pending_migration::clear_pending_migration();
                         let _ = remove_directory_robust(&target_path);
                         Ok(MigrationResult {
                             success: false,
@@ -933,7 +1039,8 @@ pub fn migrate_app(
                                  创建目录链接失败，自动恢复也未完成。\n\n\
                                  ⚠️ 数据副本仍完整保存在：{target}\n\
                                  原目录备份仍保留在：{backup}\n\n\
-                                 请勿删除上述任一目录，关闭占用程序后再手动恢复。\n\n\
+                                 请勿删除上述任一目录；关闭占用程序后重启本程序，
+                                 会自动继续尝试把备份还原回原路径。\n\n\
                                  链接失败原因：{symlink_err}\n\
                                  恢复失败原因：{restore_err}",
                                 target = target_path_str,
@@ -957,6 +1064,31 @@ pub fn migrate_app(
             new_path: None,
         })
     }
+}
+
+/// 写入迁移记录，失败自动重试一次；仍失败时返回给用户看的提示文案。
+///
+/// 记录是恢复入口的凭据（App 恢复按记录查找），静默丢记录会让
+/// “迁移成功”的提示与实际状态脱节，必须让用户知道并给出补救路径。
+fn save_migration_record_with_retry(
+    app_name: &str,
+    source: &str,
+    target: &str,
+    size: u64,
+    record_type: MigrationRecordType,
+) -> Option<String> {
+    if crate::storage::history::add_migration_record(app_name, source, target, size, record_type.clone()).is_ok() {
+        return None;
+    }
+    // 单次失败可能是临时 IO 抖动（杀毒扫描、云同步占用配置文件），重试一次
+    if crate::storage::history::add_migration_record(app_name, source, target, size, record_type).is_ok() {
+        return None;
+    }
+    log_warn!("migration", "保存迁移记录失败(重试后仍失败): {} -> {}", source, target);
+    Some(format!(
+        "迁移记录写入失败，迁移历史中将看不到这次迁移。\n\
+         如需还原，请使用迁移记录页的「链接识别重建」修复。"
+    ))
 }
 
 #[cfg(all(test, windows))]

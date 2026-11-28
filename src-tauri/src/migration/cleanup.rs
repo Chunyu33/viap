@@ -89,8 +89,10 @@ pub(crate) fn remove_directory_contents(
 
 /// 将目录标记为重启时自动删除（MoveFileEx + MOVEFILE_DELAY_UNTIL_REBOOT）
 ///
-/// 用于备份目录清理失败（文件被 explorer 等服务占用）的场景：
-/// 占用句柄会在重启后释放，系统启动阶段自动删除整个目录树。
+/// 用于备份目录清理失败（文件被 explorer 等服务占用）的场景。
+/// 注意：MoveFileEx 对目录的注册只在重启时目录已为空才会真正删除（MSDN 语义），
+/// 非空目录的注册项会被系统静默跳过——因此调用方必须依赖 verify_pending 的
+/// “仍存在”复核兜底，不能只靠这一步。
 /// 需要管理员权限（写入 Session Manager 的 PendingFileRenameOperations），
 /// 失败返回 false，调用方降级为用户手动删除提示。
 #[cfg(windows)]
@@ -98,7 +100,8 @@ pub(crate) fn schedule_remove_on_reboot(path: &Path) -> bool {
     // 与复制引擎一致：原生 API 需要扩展长度路径，否则深层备份目录超过 260 字符时静默失败
     let path_wide = crate::utils::to_extended_length_wide(path);
     unsafe {
-        // 目标为 NULL + MOVEFILE_DELAY_UNTIL_REBOOT：重启后删除整个目录树
+        // 目标为 NULL + MOVEFILE_DELAY_UNTIL_REBOOT：重启后删除该目录
+        // （仅当届时为空，非空目录的注册项被系统静默跳过）
         windows::Win32::Storage::FileSystem::MoveFileExW(
             windows::core::PCWSTR(path_wide.as_ptr()),
             windows::core::PCWSTR(std::ptr::null()),
@@ -119,8 +122,11 @@ pub(crate) fn schedule_remove_on_reboot(_path: &Path) -> bool {
 /// 迁移后备份清理失败（文件被占用）会遗留多余副本；还原成功后源目录已恢复，
 /// 此时残留备份是多余数据，一并尝试清理。仍被占用的文件标记为重启后删除。
 ///
-/// 安全保护：跳过当前进程正在进行的迁移备份（备份名含创建进程 pid），
-/// 避免与并发迁移任务互相干扰。
+/// 安全保护（两级）：
+/// 1. 跳过当前进程正在进行的迁移备份（备份名含创建进程 pid）；
+/// 2. 删除前校验备份名中记录的源目录确实已经存在（真实目录或链接）——
+///    源目录缺失说明这份备份可能是中断迁移留下的唯一数据副本，删除即数据丢失，
+///    必须保留并留下日志让人工确认。
 pub(crate) fn cleanup_leftover_backups(parent: &Path) {
     let current_pid = std::process::id();
     let Ok(entries) = fs::read_dir(parent) else {
@@ -134,16 +140,34 @@ pub(crate) fn cleanup_leftover_backups(parent: &Path) {
         if !name.starts_with(".viap_migration_backup_") {
             continue;
         }
-        // 解析备份名中的创建进程 pid，跳过本进程正在进行的迁移备份
-        let pid_part = name
-            .strip_prefix(".viap_migration_backup_")
-            .and_then(|rest| rest.split('_').next())
-            .and_then(|p| p.parse::<u32>().ok());
-        if pid_part == Some(current_pid) {
+        let Some((source_name, owner_pid)) = parse_backup_entry_name(name) else {
+            // 旧版本产生的备份名不含源目录名，无法判断对应源目录是否已还原。
+            // 这类备份可能是中断迁移留下的唯一数据副本，一律保留，只提示位置。
+            log_warn!(
+                "migration",
+                "跳过无法识别归属的历史备份目录（可能包含唯一数据副本，请人工确认后手动删除）: {}",
+                entry.path().display()
+            );
+            continue;
+        };
+        // 跳过本进程正在进行的迁移备份，避免与并发迁移任务互相干扰
+        if owner_pid == current_pid {
             continue;
         }
         let path = entry.path();
         if !path.is_dir() {
+            continue;
+        }
+        // 删除前最后确认：对应源目录必须已经回来。is_junction 覆盖
+        // “迁移成功但备份清理失败”的场景（源目录此刻是指向目标盘的链接）。
+        let source_path = parent.join(source_name);
+        if !source_path.exists() && !crate::utils::is_junction(&source_path) {
+            log_warn!(
+                "migration",
+                "保留孤儿迁移备份（源目录 {} 不存在，备份可能是唯一数据副本）: {}",
+                source_path.display(),
+                path.display()
+            );
             continue;
         }
         match remove_directory_robust(&path) {
@@ -159,6 +183,30 @@ pub(crate) fn cleanup_leftover_backups(parent: &Path) {
             }
         }
     }
+}
+
+/// 解析备份目录名，返回（源目录名，创建者 pid）
+///
+/// 新格式：`.viap_migration_backup_<源目录名>_<pid>_<时间戳>_<序号>`。
+/// 源目录名本身可能包含下划线甚至纯数字段，因此从右侧取三个纯数字段
+/// （序号/时间戳/pid）作为元数据，其余部分整体作为源目录名。
+/// 旧格式（无源目录名段）解析不出四段，返回 None，由调用方保守处理。
+fn parse_backup_entry_name(name: &str) -> Option<(&str, u32)> {
+    let rest = name.strip_prefix(".viap_migration_backup_")?;
+    let (rest, attempt) = rest.rsplit_once('_')?;
+    if attempt.parse::<u64>().is_err() {
+        return None;
+    }
+    let (rest, timestamp) = rest.rsplit_once('_')?;
+    if timestamp.parse::<u64>().is_err() {
+        return None;
+    }
+    let (source_name, pid) = rest.rsplit_once('_')?;
+    let pid = pid.parse::<u32>().ok()?;
+    if source_name.is_empty() {
+        return None;
+    }
+    Some((source_name, pid))
 }
 
 #[cfg(all(test, windows))]
@@ -192,5 +240,25 @@ mod tests {
         assert!(external.join("keep.bin").is_file());
 
         std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 备份名解析：源目录名含下划线/纯数字段时仍能正确拆出元数据（P0-2）
+    #[test]
+    fn backup_entry_name_parses_source_name_with_underscores() {
+        // 源目录名含下划线与纯数字段，必须整体保留，不能按 '_' 简单分段
+        let (source, pid) =
+            parse_backup_entry_name(".viap_migration_backup_app_data_2024_99502_1730000000000_0")
+                .expect("应能解析新格式备份名");
+        assert_eq!(source, "app_data_2024");
+        assert_eq!(pid, 99502);
+
+        // 旧格式（无源目录名段）：解析失败，调用方必须保守跳过而不是删除
+        assert!(parse_backup_entry_name(".viap_migration_backup_99502_1730000000000_0").is_none());
+        // 字段残缺或非数字：同样视为无法识别归属
+        assert!(parse_backup_entry_name(".viap_migration_backup_app").is_none());
+        assert!(
+            parse_backup_entry_name(".viap_migration_backup_app_x_y_0").is_none(),
+            "pid 段非数字时必须拒绝"
+        );
     }
 }

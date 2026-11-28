@@ -9,24 +9,26 @@ use sysinfo::Disks;
 use walkdir::WalkDir;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// 全局恢复锁：确保同一时刻只有一个恢复任务在运行
-/// 前端 restoringId 仅阻止 UI 重复点击，无法阻止快速双击或来自不同入口的并发 invoke
-pub static RESTORE_LOCK: AtomicBool = AtomicBool::new(false);
+/// 全局操作锁：确保同一时刻只有一个迁移/恢复类任务在运行。
+/// 迁移与恢复共用一把锁：两侧都会写迁移中断 journal、清理备份目录、动链接状态，
+/// 交叉执行会互相踩踏（例如迁移切换途中备份目录被恢复流程的残留清理删掉）。
+/// 前端按钮态仅阻止 UI 重复点击，无法阻止快速双击或来自不同入口的并发 invoke。
+pub static OPERATION_LOCK: AtomicBool = AtomicBool::new(false);
 
-/// RAII 锁守卫：在函数任意返回路径（包括 ? 提前返回）自动释放全局恢复锁
-pub struct RestoreLockGuard;
-impl Drop for RestoreLockGuard {
+/// RAII 锁守卫：在函数任意返回路径（包括 ? 提前返回）自动释放全局操作锁
+pub struct OperationLockGuard;
+impl Drop for OperationLockGuard {
     fn drop(&mut self) {
-        RESTORE_LOCK.store(false, Ordering::SeqCst);
+        OPERATION_LOCK.store(false, Ordering::SeqCst);
     }
 }
 
-/// 尝试获取恢复锁，返回 RAII 守卫；若已被占用则返回错误信息
-pub fn try_acquire_restore_lock() -> Result<RestoreLockGuard, String> {
-    if RESTORE_LOCK.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
-        return Err("另一个恢复任务正在进行中，请等待完成后再试".to_string());
+/// 尝试获取操作锁，返回 RAII 守卫；若已被占用则返回错误信息
+pub fn try_acquire_operation_lock() -> Result<OperationLockGuard, String> {
+    if OPERATION_LOCK.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return Err("另一个迁移或恢复任务正在进行中，请等待完成后再试".to_string());
     }
-    Ok(RestoreLockGuard)
+    Ok(OperationLockGuard)
 }
 
 /// 检测路径是否为 Junction（目录联接）
@@ -50,16 +52,36 @@ pub fn is_junction(_path: &Path) -> bool { false }
 /// 获取 Junction 的目标路径
 ///
 /// 使用 fs::read_link 读取符号链接/Junction 的目标，
-/// 并去除 Windows 路径可能带有的 `\\?\` 前缀
+/// 并归一化 Windows 扩展路径前缀（见 normalize_extended_path_prefix）
 #[cfg(windows)]
 pub fn get_junction_target(path: &Path) -> Option<String> {
     if is_junction(path) {
         if let Ok(target) = fs::read_link(path) {
-            let target_str = target.to_string_lossy().to_string();
-            return Some(target_str.trim_start_matches("\\\\?\\").to_string());
+            return Some(normalize_extended_path_prefix(&target.to_string_lossy()));
         }
     }
     None
+}
+
+/// 归一化 Windows 扩展路径前缀
+///
+/// - `\\?\X:\...` 剥前缀得 `X:\...`（本地盘符目标）
+/// - `\\?\UNC\server\share` 还原为 `\\server\share`（网络共享目标）
+///
+/// 必须用 strip_prefix 精确剥离一次：trim_start_matches 会重复剥离所有前缀，
+/// 且把 UNC 前缀剥成 `UNC\server\share` 这种垃圾相对路径，
+/// 下游拿它拼目标会建出指向无效路径的链接且毫无报错。
+// 纯字符串处理，不依赖 Windows API；danger_rules 在非 Windows 平台也会编译，
+// 因此这里不能加 cfg(windows)（非 Windows 下 get_junction_target 不用它，允许 dead_code）
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn normalize_extended_path_prefix(raw: &str) -> String {
+    if let Some(unc_rest) = raw.strip_prefix("\\\\?\\UNC\\") {
+        format!("\\\\{}", unc_rest)
+    } else if let Some(disk_rest) = raw.strip_prefix("\\\\?\\") {
+        disk_rest.to_string()
+    } else {
+        raw.to_string()
+    }
 }
 
 #[cfg(not(windows))]
@@ -246,5 +268,25 @@ mod tests {
 
         // 不存在的盘符不能匹配到别的卷（旧实现按首字母匹配会误判）
         assert!(available_space_for_path(Path::new(r"Z:\not-exist")).is_none());
+    }
+
+    /// 链接目标前缀归一化：本地盘符剥前缀，UNC 还原为 \\server 形式（P0-5）
+    #[cfg(windows)]
+    #[test]
+    fn extended_path_prefix_normalization_covers_disk_and_unc() {
+        // 本地盘符目标：剥掉 \\?\ 前缀
+        assert_eq!(normalize_extended_path_prefix(r"\\?\C:\a\b"), r"C:\a\b");
+        // 网络共享目标：\\?\UNC\ 必须还原为 \\server 形式，
+        // 旧实现剥成 UNC\server 会变成无效相对路径
+        assert_eq!(
+            normalize_extended_path_prefix(r"\\?\UNC\server\share"),
+            r"\\server\share"
+        );
+        // 无前缀的普通路径原样返回；连续前缀也只剥一次
+        assert_eq!(normalize_extended_path_prefix(r"C:\a"), r"C:\a");
+        assert_eq!(
+            normalize_extended_path_prefix(r"\\?\\\?\C:\a"),
+            r"\\?\C:\a"
+        );
     }
 }

@@ -92,8 +92,22 @@ pub(crate) fn build_copy_plan(
     let mut last_emit = Instant::now();
 
     for entry_result in WalkDir::new(source).into_iter() {
-        let entry = entry_result
-            .map_err(|e| format!("目录遍历失败 {}: {}", source.display(), e))?;
+        // 扫描期间运行中的应用可能删掉自己的临时文件（竞态窗口锁预检防不住），
+        // NotFound 属于“条目已消失”，跳过即可；其余错误仍然中止，
+        // 避免大面积权限问题被静默吞掉后迁移出一份不完整的数据。
+        let entry = match entry_result {
+            Ok(entry) => entry,
+            Err(error)
+                if error
+                    .io_error()
+                    .map(|io| io.kind() == std::io::ErrorKind::NotFound)
+                    .unwrap_or(false) =>
+            {
+                log_warn!("migration", "扫描时条目已消失，跳过: {}", error);
+                continue;
+            }
+            Err(error) => return Err(format!("目录遍历失败 {}: {}", source.display(), error)),
+        };
         if cancel_flag.load(Ordering::Relaxed) {
             return Err("用户取消了迁移".to_string());
         }
@@ -107,6 +121,21 @@ pub(crate) fn build_copy_plan(
         // 重解析点必须单独判断：Windows 下目录联接既不是 is_dir() 也不是 is_file()，
         // 按普通目录/文件分流会被静默丢弃（迁移后链接消失，且体积校验发现不了）
         if entry.file_type().is_symlink() {
+            // is_symlink() 对 Windows 任意重解析点都为真：junction/符号链接之外，
+            // 还有 OneDrive 按需文件（云占位）、去重文件等——这类“链接”既不能重建，
+            // 也不该当普通文件复制（CopyFileExW 会触发整文件在线下载，离线时直接失败）。
+            // read_link 只对真正的链接（符号链接/装载点/联接）成功，以此区分；
+            // 无法识别的重解析点宁可中止并告知解决办法，也不静默出错。
+            if fs::read_link(entry.path()).is_err() {
+                return Err(format!(
+                    "目录中包含 OneDrive 按需文件或其他特殊系统文件，无法安全迁移。\n\
+                     位置：{}\n\n\
+                     解决办法：\n\
+                     1. 在 OneDrive 中将这些文件设为「始终保留在此设备」，下载完成后再迁移\n\
+                     2. 或改用不含按需文件的其他目录进行迁移",
+                    entry.path().display()
+                ));
+            }
             match plan_reparse_point(entry.path(), source, target) {
                 Some(ReparsePlan::DirectoryLink(link)) => link_list.push(link),
                 Some(ReparsePlan::FileContent { size }) => {
@@ -313,10 +342,26 @@ unsafe extern "system" fn copy_progress_routine(
 #[cfg(windows)]
 fn map_copy_error(src: &Path, err: WIN32_ERROR) -> String {
     let code = err.0;
-    // 5 = ERROR_ACCESS_DENIED，32 = ERROR_SHARING_VIOLATION：文件被其他程序占用
-    if code == 5 || code == 32 {
+    if code == 32 {
+        // 32 = ERROR_SHARING_VIOLATION：文件确实被其他进程占用，关闭程序有效
         format!(
             "复制过程中文件被程序占用: {}\n请关闭相关程序后重试。",
+            src.display()
+        )
+    } else if code == 5 {
+        // 5 = ERROR_ACCESS_DENIED：多为 ACL 权限问题而非占用，关闭程序无效，
+        // 文案必须引导用户去修权限，否则会白关一轮程序
+        format!(
+            "复制文件失败 {}（拒绝访问）。\n\
+             这通常是文件权限不足而非程序占用：请以管理员身份运行本程序后重试；\n\
+             若仍失败，请确认该文件未被加密或受其他安全软件保护。",
+            src.display()
+        )
+    } else if code == 112 {
+        // 112 = ERROR_DISK_FULL：目标盘被并发写入填满时预检拦不住，给出明确指引
+        format!(
+            "复制文件失败 {}（目标磁盘空间不足）。\n\
+             目标盘空间在迁移过程中被占满，请清理目标盘或更换空间更大的磁盘后重试。",
             src.display()
         )
     } else if code == 3 || code == 206 {
@@ -485,12 +530,19 @@ pub(crate) fn copy_dir(
             }
         }
         for dir in dirs {
+            // 数万目录的树上这段可能耗时数秒，及时响应取消请求
+            if cancel_flag.load(Ordering::Relaxed) {
+                return Err("用户取消了迁移".to_string());
+            }
             fs::create_dir_all(&dir)
                 .map_err(|e| format!("创建目录失败 {}: {}", dir.display(), e))?;
         }
     }
 
-    if total_size == 0 && link_list.is_empty() {
+    // 只看字节总量会把“全是 0 字节文件”的目录误判为空目录：
+    // file_list 非空但 total_size == 0 时提前返回会静默丢弃这些占位/标记文件，
+    // 主流程照常换链报成功，应用迁过去后缺标记文件。必须以清单是否为空为准。
+    if file_list.is_empty() && link_list.is_empty() {
         progress("copying", 88.0, "源目录为空，已复制目录结构", 0, 0);
         return Ok((0, 0));
     }

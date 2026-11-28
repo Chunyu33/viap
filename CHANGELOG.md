@@ -4,6 +4,9 @@
 
 ## v1.3.4
 
+- Fixed several data-loss risks: confirming an overwrite could delete the original folder when the two paths differ only in letter case; a migration backup of another app in the same parent folder could be cleaned up as a leftover; folders containing only empty files lost those files; links pointing to network shares broke after a migration; and cleaning up broken records no longer removes the link when the target drive is temporarily disconnected.
+- Folders containing OneDrive on-demand files now ask you to download them in OneDrive first, instead of silently pulling gigabytes over the network mid-migration or failing outright.
+- Migrations are steadier and messages are clearer: an unrelated running app is no longer mistaken for one holding the folder; missing free-space info on removable drives no longer reports a false "not enough space"; file locks, permission problems and a full target drive each explain their own fix; more data can be recovered on the next launch after the app crashes or loses power mid-migration; restoring a large app no longer freezes the interface, and only one migration or restore task may run at a time so they cannot interfere with each other.
 - When adding a folder that a built-in entry already covers, the notice now says which group that entry lives in and that it can be migrated right there, instead of making it sound like the folder cannot be added.
 
 ## v1.3.3

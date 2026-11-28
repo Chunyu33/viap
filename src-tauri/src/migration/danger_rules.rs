@@ -39,6 +39,29 @@ pub(crate) fn check_dangerous_path(source: &str) -> Option<(DangerLevel, String)
     let source_lower = source.to_lowercase();
     let source_normalized = source_lower.replace('/', "\\");
 
+    // ── 别名路径展开：8.3 短名（PROGRA~1）/ subst 盘符 / UNC 别名能让字面
+    // contains 匹配全部失守（如 C:\PROGRA~1\WindowsApps 绕过 WindowsApps 拦截）。
+    // canonicalize 等价 GetFinalPathNameByHandle，可把别名展开成真实路径；
+    // 返回值带 \\?\ 前缀，须剥掉后再匹配。展开失败（路径不存在等）时保留
+    // 原串匹配——黑名单只是少拦一层，绝不能因展开失败而误拦。
+    if let Ok(real_path) = std::fs::canonicalize(source) {
+        let real_normalized = crate::utils::normalize_extended_path_prefix(
+            &real_path.to_string_lossy(),
+        )
+        .to_lowercase()
+        .replace('/', "\\");
+        if real_normalized != source_normalized {
+            if let Some(hit) = check_dangerous_path_normalized(&real_normalized) {
+                return Some(hit);
+            }
+        }
+    }
+
+    check_dangerous_path_normalized(&source_normalized)
+}
+
+/// 对已归一化（小写、反斜杠、无扩展前缀）的路径执行结构性检查与规则表匹配
+fn check_dangerous_path_normalized(source_normalized: &str) -> Option<(DangerLevel, String)> {
     // ── 结构性拦截优先于关键词规则 ──────────────────────────────────────
     // C:\Users\chunyu、D:\ 这类路径不含任何关键词，只能按路径形态判断；
     // 必须排在关键词表之前，否则会被 ProgramData 之类的 WARNING 规则降级

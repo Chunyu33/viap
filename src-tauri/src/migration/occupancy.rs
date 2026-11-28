@@ -108,7 +108,8 @@ pub(crate) fn check_file_locks(
             if let Err(e) = result {
                 let os_err = e.raw_os_error().unwrap_or(0);
                 // 32 = ERROR_SHARING_VIOLATION（文件被其他进程打开且不允许共享）
-                // 5  = ERROR_ACCESS_DENIED（无访问权限，通常也意味着被占用）
+                // 5  = ERROR_ACCESS_DENIED（ACL 权限拒绝，不一定是被占用；
+                //      上层提示会同时给出权限修复路径）
                 if os_err == 32 || os_err == 5 {
                     let mut list = locked_files.lock().unwrap();
                     if list.len() < 10 {

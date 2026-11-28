@@ -148,7 +148,27 @@ fn verify_pending_at(storage: &Path) -> RebootVerificationOutcome {
     let mut outcome = RebootVerificationOutcome::default();
     let mut remaining: Vec<PendingRebootEntry> = Vec::new();
     for entry in data.entries.drain(..) {
-        if Path::new(&entry.path).exists() {
+        let path = Path::new(&entry.path);
+        // 条目所在盘未连接时 exists() 恒为假，会被误判“已删除”而出队；
+        // 盘接回后文件还在却永不再复核。盘不在场时保留条目下次启动再查。
+        // UNC 路径没有盘符，按在场处理。
+        let drive_present = path
+            .to_string_lossy()
+            .chars()
+            .next()
+            .map(|drive| {
+                if drive == '\\' {
+                    true
+                } else {
+                    Path::new(&format!("{}:\\", drive.to_ascii_uppercase())).exists()
+                }
+            })
+            .unwrap_or(true);
+        if !drive_present {
+            remaining.push(entry);
+            continue;
+        }
+        if path.exists() {
             outcome.still_present.push(entry.path.clone());
             remaining.push(entry);
         } else {

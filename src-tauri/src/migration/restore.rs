@@ -49,8 +49,18 @@ pub(crate) fn restore_directory_with_progress(
         ));
     }
 
-    fs::create_dir_all(original_path)
-        .map_err(|e| format!("创建原路径目录失败 {}: {}", original_path.display(), e))?;
+    // Junction 已删、原目录还没建成功：必须回滚重建链接，否则记录仍是 active
+    // 而原路径悬空，应用立即可用性被破坏，后续 ghost 清理还会把记录标成失效清掉。
+    // rollback_restore_link 在原路径缺失时会重建指向目标盘的链接，数据立即可用。
+    if let Err(e) = fs::create_dir_all(original_path) {
+        let rollback = rollback_restore_link(original_path, target_path);
+        return Err(format!(
+            "创建原路径目录失败 {}: {}\n{}",
+            original_path.display(),
+            e,
+            rollback
+        ));
+    }
 
     if let Err(e) = copy_dir(restore_plan, &cancel_flag, &reporter) {
         let rollback = rollback_restore_link(original_path, target_path);

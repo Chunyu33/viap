@@ -164,12 +164,22 @@ async fn migrate_app(
     app_handle: tauri::AppHandle,
 ) -> Result<MigrationResult, String> {
     state.cancel_flag.store(false, Ordering::SeqCst);
+    // 迁移与恢复共用全局操作锁：迁移切换期间不允许恢复/卸载类操作动同一批
+    // 目录、journal 与备份，交叉执行会互相踩踏（与恢复入口同一把锁）
+    let _lock = match utils::try_acquire_operation_lock() {
+        Ok(guard) => guard,
+        Err(msg) => return Ok(MigrationResult {
+            success: false, message: msg, new_path: None,
+        }),
+    };
     let source_clone = source.clone();
     let cancel_flag = state.cancel_flag.clone();
     let force = force_overwrite.unwrap_or(false);
     let confirmed = user_confirmed_warning.unwrap_or(false);
 
     let result = tauri::async_runtime::spawn_blocking(move || {
+        // 锁守卫移入阻塞线程，持有到迁移结束，提前返回时自动释放
+        let _lock = _lock;
         migration::migrate_app(
             app_name, source, target_parent, &cancel_flag, &app_handle,
             MigrationRecordType::App, force, confirmed,
@@ -195,10 +205,19 @@ async fn migrate_special_folder(
     app_handle: tauri::AppHandle,
 ) -> Result<MigrationResult, String> {
     state.cancel_flag.store(false, Ordering::SeqCst);
+    // 与 migrate_app / 恢复入口共用同一把操作锁，防止交叉执行踩踏共享状态
+    let _lock = match utils::try_acquire_operation_lock() {
+        Ok(guard) => guard,
+        Err(msg) => return Ok(MigrationResult {
+            success: false, message: msg, new_path: None,
+        }),
+    };
     let cancel_flag = state.cancel_flag.clone();
 
     // force_overwrite=false：文件夹迁移不自动覆盖残留目录，保持保护逻辑
     tauri::async_runtime::spawn_blocking(move || {
+        // 锁守卫移入阻塞线程，持有到迁移结束
+        let _lock = _lock;
         app_manager::detector::migrate_special_folder(
             app_name, source_path, target_dir, &cancel_flag, &app_handle, false, false,
         )

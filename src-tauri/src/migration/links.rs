@@ -84,9 +84,18 @@ pub(crate) fn create_migration_backup_path(source: &Path) -> Result<PathBuf, Str
         .map(|duration| duration.as_millis())
         .unwrap_or(0);
 
+    // 备份名嵌入源目录名：清理历史备份时需要据此判断对应源目录是否已经还原，
+    // 只有源目录确实回来了，备份才是可删的多余副本；源目录缺失时它可能是
+    // 中断迁移留下的唯一数据副本，绝不能当残留清掉（见 cleanup_leftover_backups）。
+    let source_name = source
+        .file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .ok_or_else(|| format!("源目录缺少目录名，无法创建迁移备份：{}", source.display()))?;
+
     for attempt in 0..10 {
         let backup_name = format!(
-            ".viap_migration_backup_{}_{}_{}",
+            ".viap_migration_backup_{}_{}_{}_{}",
+            source_name,
             std::process::id(),
             timestamp,
             attempt

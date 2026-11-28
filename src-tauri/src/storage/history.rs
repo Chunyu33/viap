@@ -533,6 +533,29 @@ pub fn clean_ghost_links() -> Result<CleanupResult, String> {
         let original_path = Path::new(&record.original_path);
         let target_path = Path::new(&record.target_path);
 
+        // 目标盘暂时不在（移动硬盘未连接/盘符变化）≠ 数据丢失：
+        // 此时 target_path.exists() 恒为假，按“目标缺失”清理会删掉 Junction，
+        // 盘接回后数据虽在盘上但应用侧已无任何入口。盘不在场时跳过并提示。
+        let target_drive_present = target_path
+            .to_string_lossy()
+            .chars()
+            .next()
+            .map(|drive| {
+                if drive == '\\' {
+                    true // UNC 路径没有盘符，按在场处理
+                } else {
+                    Path::new(&format!("{}:\\", drive.to_ascii_uppercase())).exists()
+                }
+            })
+            .unwrap_or(true);
+        if !target_drive_present {
+            errors.push(format!(
+                "{} 的目标盘当前未连接，本次跳过清理：{}",
+                record.app_name, record.target_path
+            ));
+            continue;
+        }
+
         let target_missing = !target_path.exists();
         let junction_broken = original_path.exists() && !utils::is_junction(original_path);
         let original_missing = !original_path.exists() && !utils::is_junction(original_path);
@@ -641,6 +664,14 @@ pub async fn remigrate_ghost_link(
     }
 
     state.cancel_flag.store(false, Ordering::SeqCst);
+    // 与其他迁移/恢复入口共用同一把操作锁：重新迁移会删旧记录、写新记录，
+    // 与恢复/其他迁移交叉执行会互相踩踏历史与迁移中断日志
+    let _lock = match utils::try_acquire_operation_lock() {
+        Ok(guard) => guard,
+        Err(msg) => return Ok(MigrationResult {
+            success: false, message: msg, new_path: None,
+        }),
+    };
     let cancel_flag = state.cancel_flag.clone();
     let source = record.original_path.clone();
     let target_parent_str = target_parent.to_string_lossy().to_string();
@@ -650,6 +681,8 @@ pub async fn remigrate_ghost_link(
     // 复用迁移引擎：force_overwrite 覆盖目标残留（空目录或用户已确认的目录）；
     // user_confirmed_warning=true 因为同一路径迁移时已确认过危险等级
     let result = tauri::async_runtime::spawn_blocking(move || {
+        // 锁守卫移入阻塞线程，持有到迁移结束
+        let _lock = _lock;
         crate::migration::migrate_app(
             app_name,
             source,
@@ -831,11 +864,37 @@ pub fn import_history(src_path: String) -> Result<u32, String> {
 /// 5. 移动文件回原位置（失败时回滚重建 Junction）
 /// 6. 更新记录状态
 #[tauri::command]
-pub fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Result<MigrationResult, String> {
+pub async fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Result<MigrationResult, String> {
     #[cfg(windows)]
     {
-        // 步骤 0: 尝试获取恢复锁，防止并发恢复任务互相干扰
-        let _guard = match utils::try_acquire_restore_lock() {
+        // GB 级目录复制不能跑在主线程上：非 async 的同步 command 在主线程执行，
+        // 恢复期间整个 IPC 被阻塞，界面假死且无法取消。改为阻塞线程池执行，
+        // 与 migrate_app / restore_large_folder 同模式。
+        return tauri::async_runtime::spawn_blocking(move || {
+            restore_app_windows(history_id, app_handle)
+        })
+        .await
+        .map_err(|e| format!("恢复线程异常: {}", e))?;
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (history_id, app_handle);
+        Ok(MigrationResult {
+            success: false,
+            message: "恢复功能仅支持 Windows 系统".to_string(),
+            new_path: None,
+        })
+    }
+}
+
+/// 恢复流程主体：在阻塞线程池中执行，内部持有全局操作锁
+#[cfg(windows)]
+fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Result<MigrationResult, String> {
+    #[cfg(windows)]
+    {
+        // 步骤 0: 尝试获取操作锁，防止并发迁移/恢复任务互相干扰
+        let _guard = match utils::try_acquire_operation_lock() {
             Ok(guard) => guard,
             Err(msg) => return Ok(MigrationResult {
                 success: false, message: msg, new_path: None,
@@ -843,7 +902,7 @@ pub fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Result<M
         };
 
         // 步骤 1: 查找记录
-        let mut storage = load_history();
+        let storage = load_history();
 
         let record_index = match storage.records.iter().position(|r| r.id == history_id && r.status == "active") {
             Some(i) => i,
@@ -959,16 +1018,23 @@ pub fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Result<M
         {
             let mut sys = sysinfo::System::new_all();
             sys.refresh_all();
-            let original_lower = record.original_path.to_lowercase();
             // Junction 透明：进程 exe 路径实际指向 target，但 os 层面以 original_path 上报
-            // 同时检测 original_path 和 target_path 前缀，覆盖两种上报方式
-            let target_lower = record.target_path.to_lowercase();
+            // 同时检测 original_path 和 target_path 前缀，覆盖两种上报方式。
+            // 前缀比较必须带路径分隔符边界，否则 C:\apps\foo 会误匹配 C:\apps\foobar\game.exe
+            let original_prefix = format!(
+                "{}\\",
+                record.original_path.trim_end_matches('\\').to_lowercase().replace('/', "\\")
+            );
+            let target_prefix = format!(
+                "{}\\",
+                record.target_path.trim_end_matches('\\').to_lowercase().replace('/', "\\")
+            );
             let running: Vec<String> = sys.processes().values()
                 .filter_map(|p| {
                     p.exe().and_then(|exe| {
                         let exe_lower = exe.to_string_lossy().to_lowercase();
-                        if exe_lower.starts_with(&original_lower)
-                            || exe_lower.starts_with(&target_lower)
+                        if exe_lower.starts_with(&original_prefix)
+                            || exe_lower.starts_with(&target_prefix)
                         {
                             Some(p.name().to_string_lossy().to_string())
                         } else {
@@ -1001,8 +1067,9 @@ pub fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Result<M
         )?;
 
         // 步骤 6: 更新记录
-        storage.records[record_index].status = "restored".to_string();
-        save_history(&storage)?;
+        // 恢复复制可能耗时数分钟，期间历史文件可能已被后台体积扫描等其他写入者更新；
+        // 用开始时加载的旧快照整体写回会冲掉那些更新，必须按 id 重新加载后再改
+        update_record_status_by_id(&record.id, "restored")?;
 
         // 同步移除兜底元数据，避免恢复后仍显示为"已迁移"
         crate::storage::migrated_app_metadata::remove_migrated_app(&record.original_path);
