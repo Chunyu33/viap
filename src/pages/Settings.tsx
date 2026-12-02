@@ -5,6 +5,7 @@ import { uiText, uiLocale, type AppLanguage } from '../i18n';
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { open, confirm } from '@tauri-apps/plugin-dialog';
+import { relaunch } from '@tauri-apps/plugin-process';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getVersion } from '@tauri-apps/api/app';
 import { PORTABLE_UPDATE_URL, useUpdater } from '../hooks/useUpdater';
@@ -264,6 +265,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
   const [backupInfo, setBackupInfo] = useState<MirrorBackupInfo | null>(null);
   const [backupRunning, setBackupRunning] = useState(false);
   const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  const [showLanguageRestartModal, setShowLanguageRestartModal] = useState(false);
   const currentYear = new Date().getFullYear();
 
   /** 一键复制到剪贴板，成功后短暂显示已复制状态 */
@@ -434,6 +436,16 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
     updateSetting('fontSizePx', Number(value));
   }
 
+  /** 语言下拉切换：只持久化偏好，当前会话保持原语言；
+   *  确有变化时弹窗询问是否立即重启，避免用户困惑「为什么没生效」。 */
+  function handleLanguageChange(value: AppLanguage) {
+    const previous = settings.language ?? uiLocale();
+    updateSetting('language', value);
+    if (value !== previous) {
+      setShowLanguageRestartModal(true);
+    }
+  }
+
   /** 提交自定义字号：非法或越界输入回退到合法值，避免把界面撑破 */
   function commitCustomFontSize() {
     const normalized = normalizeFontSizePx(Number(customFontSizeDraft));
@@ -498,25 +510,21 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
         <section>
           <SectionHeader label={uiText("外观")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
-            <div className="setting-item">
-                <div className="flex-1">
-                  <label htmlFor="app-language" className="setting-label">{uiText("界面语言")}</label>
-                  <p className="setting-desc">{uiText("下次打开 Viap 时生效")}</p>
-                </div>
-                <select id="app-language" className="btn" value={settings.language ?? uiLocale()}
-                  onChange={async (event) => {
-                    const next = { ...settings, language: event.target.value as AppLanguage };
-                    try {
-                      await persistUserSettings(next);
-                      setSettings(next);
-                    } catch {
-                      showToast(uiText("语言设置保存失败"), 'error');
-                    }
-                  }}>
-                  <option value="en" lang="en">English</option>
-                  <option value="zh-CN" lang="zh-CN">简体中文</option>
-                </select>
+            <div className="setting-item" style={{ padding: '10px 14px' }}>
+              <div className="flex-1">
+                <label className="setting-label">{uiText("界面语言")}</label>
+                <p className="setting-desc">{uiText("下次打开 Viap 时生效")}</p>
               </div>
+              <FilterSelect
+                className="w-[130px]"
+                value={settings.language ?? uiLocale()}
+                onChange={handleLanguageChange}
+                options={[
+                  { value: 'en', label: 'English' },
+                  { value: 'zh-CN', label: '简体中文' },
+                ]}
+              />
+            </div>
               <div className="setting-item" style={{ padding: '10px 14px' }}>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
@@ -1143,6 +1151,15 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
         copiedLabel={copiedLabel}
         onCopy={handleCopy}
       />
+      {/* 语言只在启动时决定：切换后询问是否立即重启，避免用户等「下次打开」才见效 */}
+      <Modal isOpen={showLanguageRestartModal} onClose={() => setShowLanguageRestartModal(false)} title={uiText("重启以应用新语言")} width={420}>
+        {/* 正文用主文字色——setting-desc 的三级色是行内提示用的，在弹窗里两套主题都偏淡 */}
+        <p className="text-sm font-medium" style={{ color: 'var(--text-primary)', margin: 0 }}>{uiText("语言偏好已保存，重启 Viap 后界面将切换为新语言。要现在重启吗？")}</p>
+        <div className="flex justify-end gap-2" style={{ marginTop: 16 }}>
+          <button className="btn" onClick={() => setShowLanguageRestartModal(false)}>{uiText("稍后")}</button>
+          <button className="btn btn-primary" onClick={() => { void relaunch(); }}>{uiText("立即重启")}</button>
+        </div>
+      </Modal>
       {/* Toast 根据通知类型自动选择停留时间，错误提示默认更久。 */}
       <Toast message={toast.message} type={toast.type} visible={toast.visible} duration={toast.duration} onClose={hideToast} />
     </div>
