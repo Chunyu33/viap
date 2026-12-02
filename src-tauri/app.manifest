@@ -7,7 +7,7 @@
     name="com.chunyu.viap"
     type="win32"
   />
-  <description>Viap - Windows 存储重定向工具</description>
+  <description>Viap - Windows storage migration tool</description>
   
   <!-- 请求管理员权限 -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">

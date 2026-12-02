@@ -155,7 +155,8 @@ pub async fn begin_uninstall_snapshot(
         summary
     })
     .await
-    .map_err(|error| format!("采集卸载快照失败: {}", error))
+    .map_err(|error| crate::localized_format!("采集卸载快照失败: {}",
+        "Could not capture uninstall snapshot: {}", error))
 }
 
 /// 用当前状态与缓存快照对比
@@ -180,7 +181,8 @@ pub async fn diff_uninstall_snapshot() -> Result<UninstallSnapshotDiff, String> 
         compute_diff(&snapshot)
     })
     .await
-    .map_err(|error| format!("对比卸载快照失败: {}", error))
+    .map_err(|error| crate::localized_format!("对比卸载快照失败: {}",
+        "Could not compare uninstall snapshots: {}", error))
 }
 
 /// 采集快照：标准位置顶层清单 + 安装目录顶层清单 + 应用注册表键 + 卸载登记项
@@ -213,7 +215,7 @@ pub(crate) fn collect_snapshot(
         let path = PathBuf::from(&install_location);
         if path.is_dir() {
             locations.push(SnapshotLocation {
-                label: "安装目录".to_string(),
+                label: crate::i18n::text("安装目录", "Installation folder").to_string(),
                 path: install_location.clone(),
                 entries: list_top_level_entries(&path),
             });
@@ -255,7 +257,7 @@ fn standard_locations() -> Vec<(&'static str, PathBuf)> {
     if let Ok(appdata) = std::env::var("APPDATA") {
         locations.push(("AppData\\Roaming", PathBuf::from(&appdata)));
         locations.push((
-            "开始菜单程序",
+            crate::i18n::text("开始菜单程序", "Start menu programs"),
             PathBuf::from(&appdata).join(r"Microsoft\Windows\Start Menu\Programs"),
         ));
     }
@@ -353,7 +355,7 @@ pub(crate) fn compute_diff(snapshot: &UninstallSnapshot) -> UninstallSnapshotDif
         .collect();
 
     for location in &snapshot.locations {
-        let is_install_dir = location.label == "安装目录";
+        let is_install_dir = location.label == crate::i18n::text("安装目录", "Installation folder");
         let current: Vec<String> = if is_install_dir {
             list_top_level_entries(Path::new(&location.path))
         } else {
@@ -378,18 +380,18 @@ pub(crate) fn compute_diff(snapshot: &UninstallSnapshot) -> UninstallSnapshotDif
     if !snapshot.registry_keys.is_empty() {
         let (group_appeared, group_disappeared, group_remaining) =
             diff_names(&snapshot.registry_keys, &current_registry);
-        appeared.extend(to_entries("应用注册表键", group_appeared, "certain"));
-        disappeared.extend(to_entries("应用注册表键", group_disappeared, "certain"));
-        remaining.extend(to_entries("应用注册表键", group_remaining, "certain"));
+        appeared.extend(to_entries(crate::i18n::text("应用注册表键", "App registry key"), group_appeared, "certain"));
+        disappeared.extend(to_entries(crate::i18n::text("应用注册表键", "App registry key"), group_disappeared, "certain"));
+        remaining.extend(to_entries(crate::i18n::text("应用注册表键", "App registry key"), group_remaining, "certain"));
     }
 
     // 卸载登记项
     let current_uninstall = collect_uninstall_entry_names();
     let (group_appeared, group_disappeared, group_remaining) =
         diff_names(&snapshot.uninstall_entries, &current_uninstall);
-    appeared.extend(to_entries("卸载登记项", group_appeared, "uncertain"));
-    disappeared.extend(to_entries("卸载登记项", group_disappeared, "uncertain"));
-    remaining.extend(to_entries("卸载登记项", group_remaining, "uncertain"));
+    appeared.extend(to_entries(crate::i18n::text("卸载登记项", "Uninstall registry entry"), group_appeared, "uncertain"));
+    disappeared.extend(to_entries(crate::i18n::text("卸载登记项", "Uninstall registry entry"), group_disappeared, "uncertain"));
+    remaining.extend(to_entries(crate::i18n::text("卸载登记项", "Uninstall registry entry"), group_remaining, "uncertain"));
 
     // 现状体积用于和卸载前对比；安装目录已经不存在时记 0
     let install_dir_bytes_after = if snapshot.install_location.trim().is_empty() {

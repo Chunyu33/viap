@@ -10,6 +10,7 @@
 
 #[macro_use]
 mod log_macros;
+mod i18n;
 
 mod app_manager;
 mod migration;
@@ -55,7 +56,7 @@ fn icon_response(png_bytes: Vec<u8>) -> tauri::http::Response<Vec<u8>> {
 #[tauri::command]
 fn get_viap_install_path() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let parent = exe.parent().ok_or("无法获取 Viap 安装目录".to_string())?;
+    let parent = exe.parent().ok_or(crate::i18n::text("无法获取 Viap 安装目录", "Could not determine the Viap installation folder").to_string())?;
     Ok(parent.to_string_lossy().to_string())
 }
 
@@ -63,8 +64,10 @@ fn get_viap_install_path() -> Result<String, String> {
 #[tauri::command]
 fn frontend_ready(app_handle: tauri::AppHandle) -> Result<(), String> {
     if let Some(window) = app_handle.get_webview_window("main") {
-        window.show().map_err(|e| format!("显示主窗口失败: {}", e))?;
-        window.set_focus().map_err(|e| format!("聚焦主窗口失败: {}", e))?;
+        window.show().map_err(|e| crate::localized_format!("显示主窗口失败: {}",
+            "Could not show the main window: {}", e))?;
+        window.set_focus().map_err(|e| crate::localized_format!("聚焦主窗口失败: {}",
+            "Could not focus the main window: {}", e))?;
     }
     Ok(())
 }
@@ -127,7 +130,8 @@ async fn get_installed_apps_stream(
         app_manager::scanner::SCANNER.scan_all_streaming(&app_handle_clone, use_snapshot)
     })
     .await
-    .map_err(|e| format!("扫描线程异常: {}", e))??;
+    .map_err(|e| crate::localized_format!("扫描线程异常: {}",
+        "Scan worker failed: {}", e))??;
 
     // 写入全局缓存，后续调用 get_or_scan / get_cached 可命中
     app_manager::cache::set_cache(result.clone());
@@ -184,7 +188,8 @@ async fn migrate_app(
             app_name, source, target_parent, &cancel_flag, &app_handle,
             MigrationRecordType::App, force, confirmed,
         )
-    }).await.map_err(|e| format!("迁移线程异常: {}", e))?;
+    }).await.map_err(|e| crate::localized_format!("迁移线程异常: {}",
+        "Migration worker failed: {}", e))?;
 
     let result = result?;
 
@@ -221,7 +226,8 @@ async fn migrate_special_folder(
         app_manager::detector::migrate_special_folder(
             app_name, source_path, target_dir, &cancel_flag, &app_handle, false, false,
         )
-    }).await.map_err(|e| format!("迁移线程异常: {}", e))?
+    }).await.map_err(|e| crate::localized_format!("迁移线程异常: {}",
+        "Migration worker failed: {}", e))?
 }
 
 #[tauri::command]
@@ -240,7 +246,8 @@ async fn repair_migrated_app_permissions() -> Result<migration::AclRepairReport,
     // 每条记录都要起一次 icacls 子进程，放到阻塞线程池执行，不占用 async 运行时
     tauri::async_runtime::spawn_blocking(migration::repair_migrated_app_permissions)
         .await
-        .map_err(|e| format!("权限修复线程异常: {}", e))
+        .map_err(|e| crate::localized_format!("权限修复线程异常: {}",
+            "Permission repair worker failed: {}", e))
 }
 
 // ============================================================================
@@ -292,7 +299,8 @@ async fn scan_app_residue(
         uninstaller::scan_app_residue(app_name, publisher, install_location)
     })
     .await
-    .map_err(|error| format!("残留扫描线程异常: {}", error))?
+    .map_err(|error| crate::localized_format!("残留扫描线程异常: {}",
+        "Leftover scan worker failed: {}", error))?
 }
 
 #[tauri::command]
@@ -414,6 +422,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
+            i18n::initialize();
             // 窗口尚未显示，此时套用记忆尺寸不会出现尺寸跳动
             if let Some(window) = app.get_webview_window("main") {
                 apply_saved_window_size(&window);
@@ -462,6 +471,7 @@ pub fn run() {
             system::disk_usage::get_disk_usage,
             frontend_ready,
             take_startup_notices,
+            i18n::get_app_language,
             is_portable_build,
             portable_update::check_portable_update,
             get_viap_install_path,

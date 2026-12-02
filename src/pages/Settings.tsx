@@ -1,3 +1,4 @@
+import { uiText, uiLocale, type AppLanguage } from '../i18n';
 // 设置页面 — 桌面工具风格
 // 克制配色，紧凑布局
 
@@ -60,14 +61,14 @@ interface CleanupResult {
 /** 配置文件展示文案：与后端返回的 id 一一对应，界面文案不写进后端 */
 const CONFIG_FILE_COPY: Record<string, { label: string; description: string; missingDescription: string }> = {
   pointer: {
-    label: '配置文件',
-    description: '指向数据存储目录；必须放在数据目录之外，删掉后程序会回到默认目录',
-    missingDescription: '尚未生成，当前使用默认数据存储目录',
+    label: uiText("配置文件"),
+    description: uiText("指向数据存储目录；必须放在数据目录之外，删掉后程序会回到默认目录"),
+    missingDescription: uiText("尚未生成，当前使用默认数据存储目录"),
   },
   ui_settings: {
-    label: '界面设置',
-    description: '主题、字号、默认迁移目录等偏好；位于数据目录内，随数据目录一起迁移',
-    missingDescription: '尚未生成，当前使用默认界面设置',
+    label: uiText("界面设置"),
+    description: uiText("主题、字号、默认迁移目录等偏好；位于数据目录内，随数据目录一起迁移"),
+    missingDescription: uiText("尚未生成，当前使用默认界面设置"),
   },
 };
 
@@ -81,7 +82,7 @@ function formatSize(bytes: number): string {
 
 const APP_INFO = {
   name: 'Viap',
-  description: 'Windows 应用管理与存储重定向工具',
+  description: uiText("Windows 应用管理与存储重定向工具"),
   email: 'evanlau.hh@qq.com',
 };
 
@@ -98,10 +99,10 @@ function saveSettings(s: typeof DEFAULT_SETTINGS) {
 }
 
 const FONT_SIZE_PRESETS = [
-  { label: '标准', value: 13 },
-  { label: '适中', value: 14 },
-  { label: '较大', value: 15 },
-  { label: '大屏', value: 18 },
+  { label: uiText("标准"), value: 13 },
+  { label: uiText("适中"), value: 14 },
+  { label: uiText("较大"), value: 15 },
+  { label: uiText("大屏"), value: 18 },
 ];
 
 /** 字号下拉里的「自定义」项：选中后才允许逐像素编辑 */
@@ -170,10 +171,10 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="反馈/建议" width={480}>
+    <Modal isOpen={isOpen} onClose={onClose} title={uiText("反馈/建议")} width={480}>
       {/* 邮箱 */}
       <div style={rowStyle}>
-        <span style={labelStyle}>📧 邮箱</span>
+        <span style={labelStyle}>{uiText("📧 邮箱")}</span>
         <div className="flex items-center gap-2">
           <span style={valueStyle}>{email}</span>
           <button
@@ -185,7 +186,7 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
               ? <Check className="w-3 h-3" style={{ color: 'var(--color-primary)' }} />
               : <Copy className="w-3 h-3" />
             }
-            {copiedLabel === 'email' ? '已复制' : '复制'}
+            {copiedLabel === 'email' ? uiText("已复制") : uiText("复制")}
           </button>
         </div>
       </div>
@@ -201,7 +202,7 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
             className="flex items-center gap-1 text-[11px] no-underline transition-colors cursor-pointer"
             style={{ color: 'var(--text-secondary)' }}
           >
-            打开 <ExternalLink className="w-3 h-3" />
+            {uiText("打开")} <ExternalLink className="w-3 h-3" />
           </a>
           <span style={{ color: 'var(--border-color)', fontSize: '11px' }}>|</span>
           <button
@@ -213,14 +214,14 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
               ? <Check className="w-3 h-3" style={{ color: 'var(--color-primary)' }} />
               : <Copy className="w-3 h-3" />
             }
-            {copiedLabel === 'issues' ? '已复制' : '复制'}
+            {copiedLabel === 'issues' ? uiText("已复制") : uiText("复制")}
           </button>
         </div>
       </div>
 
       {/* QQ 交流群 */}
       <div style={{ ...rowStyle, borderBottom: 'none' }}>
-        <span style={labelStyle}>💬 QQ交流群</span>
+        <span style={labelStyle}>{uiText("💬 QQ交流群")}</span>
         <div className="flex items-center gap-2">
           <span style={valueStyle}>{QQ_GROUP}</span>
           <button
@@ -232,7 +233,7 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
               ? <Check className="w-3 h-3" style={{ color: 'var(--color-primary)' }} />
               : <Copy className="w-3 h-3" />
             }
-            {copiedLabel === 'feedback-qq' ? '已复制' : '复制'}
+            {copiedLabel === 'feedback-qq' ? uiText("已复制") : uiText("复制")}
           </button>
         </div>
       </div>
@@ -301,7 +302,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
   useEffect(() => {
     try {
       if (sessionStorage.getItem('viap_storage_imported') === '1') {
-        showToast('已从安装版导入用户数据，原安装版数据未被删除', 'info', 8000);
+        showToast(uiText("已从安装版导入用户数据，原安装版数据未被删除"), 'info', 8000);
         sessionStorage.removeItem('viap_storage_imported');
       }
     } catch {
@@ -329,9 +330,9 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
     try {
       const info = await invoke<MirrorBackupInfo>('backup_now');
       setBackupInfo(info);
-      showToast('迁移记录已备份', 'success');
+      showToast(uiText("迁移记录已备份"), 'success');
     } catch (error) {
-      showToast(`备份失败: ${error}`, 'error');
+      showToast(uiText("备份失败: {0}", error), 'error');
     } finally {
       setBackupRunning(false);
     }
@@ -342,7 +343,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
     try {
       await invoke('open_mirror_dir');
     } catch (error) {
-      showToast(`打开备份目录失败: ${error}`, 'error');
+      showToast(uiText("打开备份目录失败: {0}", error), 'error');
     }
   }
 
@@ -350,7 +351,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
   function handleToggleAutoBackup() {
     const enabled = !settings.autoBackupEnabled;
     updateSetting('autoBackupEnabled', enabled);
-    showToast(enabled ? '已开启自动备份' : '已关闭自动备份，仅保留手动备份', 'info');
+    showToast(enabled ? uiText("已开启自动备份") : uiText("已关闭自动备份，仅保留手动备份"), 'info');
   }
 
   /** 打开配置文件所在目录：文件存在时在资源管理器中选中它，未生成时退回到父目录 */
@@ -359,34 +360,34 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
       const targetPath = entry.exists ? entry.path : entry.path.replace(/[\\/][^\\/]+$/, '');
       await invoke('open_folder', { path: targetPath || entry.path });
     } catch (error) {
-      showToast(`打开配置文件失败: ${error}`, 'error');
+      showToast(uiText("打开配置文件失败: {0}", error), 'error');
     }
   }
 
   async function handleChangeDataDir() {
-    const selected = await open({ directory: true, multiple: false, title: '选择新的数据存储目录' });
+    const selected = await open({ directory: true, multiple: false, title: uiText("选择新的数据存储目录") });
     if (!selected || typeof selected !== 'string') return;
     const confirmed = await confirm(
-      `数据目录将从:\n${dataDir}\n\n迁移到:\n${selected}\n\n所有数据将自动复制到新位置。`,
-      { title: '确认迁移数据目录', kind: 'warning', okLabel: '确认迁移', cancelLabel: '取消' }
+      uiText("数据目录将从:\n{0}\n\n迁移到:\n{1}\n\n所有数据将自动复制到新位置。", dataDir, selected),
+      { title: uiText("确认迁移数据目录"), kind: 'warning', okLabel: uiText("确认迁移"), cancelLabel: uiText("取消") }
     );
     if (!confirmed) return;
     setDataDirLoading(true);
     try {
       const result = await invoke<DataDirSwitchResult>('set_data_dir', { newPath: selected });
       setDataDir(result.data_dir);
-      const summary = `数据目录已切换（复制 ${result.copied_files} 个文件，清理旧目录 ${result.removed_entries} 项）`;
+      const summary = uiText("数据目录已切换（复制 {0} 个文件，清理旧目录 {1} 项）", result.copied_files, result.removed_entries);
       if (result.warning) showToast(`${summary}\n${result.warning}`, 'info', 8000);
       else showToast(summary, 'success');
       loadBackupInfo();
       invoke<ConfigFileEntry[]>('get_config_files').then(setConfigFiles).catch(() => setConfigFiles([]));
-    } catch (e) { showToast(`迁移失败: ${e}`, 'error'); }
+    } catch (e) { showToast(uiText("迁移失败: {0}", e), 'error'); }
     finally { setDataDirLoading(false); }
   }
 
   async function handleOpenDataDir() {
     try { await invoke('open_data_dir'); }
-    catch (e) { showToast(`打开失败: ${e}`, 'error'); }
+    catch (e) { showToast(uiText("打开失败: {0}", e), 'error'); }
   }
 
   async function handlePreviewGhostLinks() {
@@ -395,7 +396,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
       const result = await invoke<GhostLinkPreview>('preview_ghost_links');
       setGhostPreview(result);
       if (result.entries.length === 0) {
-        showToast('未发现无效记录', 'info');
+        showToast(uiText("未发现无效记录"), 'info');
       }
     } catch { /* ignore */ }
     finally { setGhostScanning(false); }
@@ -444,13 +445,13 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
   /** 选择默认应用迁移目录（C 盘以外的目录） */
   const handleSelectAppTargetPath = async () => {
-    const selected = await open({ directory: true, multiple: false, title: '选择默认应用迁移目录文件夹' });
+    const selected = await open({ directory: true, multiple: false, title: uiText("选择默认应用迁移目录文件夹") });
     if (selected && typeof selected === 'string') updateSetting('defaultAppTargetPath', selected);
   };
 
   /** 选择默认数据迁移目录（C 盘以外的目录） */
   const handleSelectDataTargetPath = async () => {
-    const selected = await open({ directory: true, multiple: false, title: '选择默认数据迁移目录文件夹' });
+    const selected = await open({ directory: true, multiple: false, title: uiText("选择默认数据迁移目录文件夹") });
     if (selected && typeof selected === 'string') updateSetting('defaultDataTargetPath', selected);
   };
 
@@ -467,25 +468,25 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
             <div className="absolute left-0 top-0 bottom-0 w-1" style={{ background: 'var(--color-primary)' }} />
             <div className="flex items-center gap-6 py-4 px-5 text-[12px]">
               <div className="flex items-baseline gap-1.5">
-                <span style={{ color: 'var(--text-secondary)' }}>已节省</span>
+                <span style={{ color: 'var(--text-secondary)' }}>{uiText("已节省")}</span>
                 <strong style={{ color: 'var(--color-primary)', fontSize: '22px', fontWeight: 600, lineHeight: 1 }}>
                   {formatSize(stats.total_space_saved)}
                 </strong>
               </div>
               <div className="flex items-center gap-4 ml-auto">
                 <span className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                  {stats.active_migrations} 次迁移
+                  {stats.active_migrations} {uiText("次迁移")}
                 </span>
                 {stats.app_migrations > 0 && (
                   <span className="text-[11px] flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                     <AppWindow className="w-3.5 h-3.5" style={{ color: 'var(--color-primary)' }} />
-                    {stats.app_migrations} 应用
+                    {stats.app_migrations} {uiText("应用")}
                   </span>
                 )}
                 {stats.folder_migrations > 0 && (
                   <span className="text-[11px] flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
                     <FolderArchive className="w-3.5 h-3.5" style={{ color: 'var(--color-warning)' }} />
-                    {stats.folder_migrations} 文件夹
+                    {stats.folder_migrations} {uiText("文件夹")}
                   </span>
                 )}
               </div>
@@ -495,26 +496,45 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* appearance */}
         <section>
-          <SectionHeader label="外观" />
+          <SectionHeader label={uiText("外观")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
-            <div className="setting-item" style={{ padding: '10px 14px' }}>
+            <div className="setting-item">
+                <div className="flex-1">
+                  <label htmlFor="app-language" className="setting-label">{uiText("界面语言")}</label>
+                  <p className="setting-desc">{uiText("下次打开 Viap 时生效")}</p>
+                </div>
+                <select id="app-language" className="btn" value={settings.language ?? uiLocale()}
+                  onChange={async (event) => {
+                    const next = { ...settings, language: event.target.value as AppLanguage };
+                    try {
+                      await persistUserSettings(next);
+                      setSettings(next);
+                    } catch {
+                      showToast(uiText("语言设置保存失败"), 'error');
+                    }
+                  }}>
+                  <option value="en" lang="en">English</option>
+                  <option value="zh-CN" lang="zh-CN">简体中文</option>
+                </select>
+              </div>
+              <div className="setting-item" style={{ padding: '10px 14px' }}>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   {themeState.isDark ? <Moon className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                     : <Sun className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />}
                 </div>
                 <div>
-                  <p className="setting-label">主题模式</p>
-                  <p className="setting-desc">浅色、深色或跟随系统</p>
+                  <p className="setting-label">{uiText("主题模式")}</p>
+                  <p className="setting-desc">{uiText("浅色、深色或跟随系统")}</p>
                 </div>
               </div>
               <div className="flex items-center rounded p-0.5 gap-0.5" style={{ background: 'var(--bg-row-hover)' }}>
                 <ThemeButton mode="light" currentMode={themeState.mode} onClick={() => themeState.setTheme('light')}
-                  icon={<Sun className="w-4 h-4" />} label="浅色" />
+                  icon={<Sun className="w-4 h-4" />} label={uiText("浅色")} />
                 <ThemeButton mode="dark" currentMode={themeState.mode} onClick={() => themeState.setTheme('dark')}
-                  icon={<Moon className="w-4 h-4" />} label="深色" />
+                  icon={<Moon className="w-4 h-4" />} label={uiText("深色")} />
                 <ThemeButton mode="system" currentMode={themeState.mode} onClick={() => themeState.setTheme('system')}
-                  icon={<Monitor className="w-4 h-4" />} label="系统" />
+                  icon={<Monitor className="w-4 h-4" />} label={uiText("系统")} />
               </div>
             </div>
             {/* 液态玻璃外观：默认关闭，打开后整窗切换为半透明玻璃风格（外观设置，与主题独立） */}
@@ -524,14 +544,14 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Sparkles className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div className="min-w-0">
-                  <p className="setting-label">液态玻璃</p>
-                  <p className="setting-desc">半透明玻璃质感，可与浅色、深色主题搭配</p>
+                  <p className="setting-label">{uiText("液态玻璃")}</p>
+                  <p className="setting-desc">{uiText("半透明玻璃质感，可与浅色、深色主题搭配")}</p>
                 </div>
               </div>
               <Switch
                 checked={settings.glassEnabled}
                 onChange={(next) => updateSetting('glassEnabled', next)}
-                title="液态玻璃"
+                title={uiText("液态玻璃")}
               />
             </div>
             <div className="setting-item" style={{ padding: '10px 14px', borderTop: '1px solid var(--border-color)' }}>
@@ -540,8 +560,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <AppWindow className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">字体大小</p>
-                  <p className="setting-desc">调整应用内文字大小，范围 {MIN_FONT_SIZE_PX}-{MAX_FONT_SIZE_PX}px。</p>
+                  <p className="setting-label">{uiText("字体大小")}</p>
+                  <p className="setting-desc">{uiText("调整应用内文字大小，范围")} {MIN_FONT_SIZE_PX}-{MAX_FONT_SIZE_PX}{uiText("px。")}</p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-shrink-0">
@@ -554,7 +574,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                       value: String(preset.value),
                       label: `${preset.label} ${preset.value}`,
                     })),
-                    { value: CUSTOM_FONT_SIZE_VALUE, label: '自定义' },
+                    { value: CUSTOM_FONT_SIZE_VALUE, label: uiText("自定义") },
                   ]}
                 />
                 {/* 只有选了「自定义」才允许逐像素编辑，避免预设与输入框同时抢焦点 */}
@@ -573,7 +593,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                       background: 'var(--bg-input)',
                       color: 'var(--text-primary)',
                     }}
-                    title={`自定义字号（${MIN_FONT_SIZE_PX}-${MAX_FONT_SIZE_PX}px）`}
+                    title={uiText("自定义字号（{0}-{1}px）", MIN_FONT_SIZE_PX, MAX_FONT_SIZE_PX)}
                   />
                 )}
               </div>
@@ -583,7 +603,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* migration settings */}
         <section>
-          <SectionHeader label="迁移设置" />
+          <SectionHeader label={uiText("迁移设置")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             {/* 默认应用迁移目录 */}
             <button onClick={handleSelectAppTargetPath}
@@ -594,13 +614,13 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <FolderCog className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">默认应用迁移目录</p>
+                  <p className="setting-label">{uiText("默认应用迁移目录")}</p>
                   <p className="setting-desc">
                     {settings.defaultAppTargetPath
                       ? settings.defaultAppTargetPath.startsWith('C:') || settings.defaultAppTargetPath.startsWith('c:')
-                        ? '⚠ 请选择 C 盘以外的目录'
+                        ? uiText("⚠ 请选择 C 盘以外的目录")
                         : settings.defaultAppTargetPath
-                      : '未设置，迁移时将提示选择目录'}
+                      : uiText("未设置，迁移时将提示选择目录")}
                   </p>
                 </div>
               </div>
@@ -615,13 +635,13 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <FolderArchive className="w-4 h-4" style={{ color: 'var(--color-warning)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">默认数据迁移目录</p>
+                  <p className="setting-label">{uiText("默认数据迁移目录")}</p>
                   <p className="setting-desc">
                     {settings.defaultDataTargetPath
                       ? settings.defaultDataTargetPath.startsWith('C:') || settings.defaultDataTargetPath.startsWith('c:')
-                        ? '⚠ 请选择 C 盘以外的目录'
+                        ? uiText("⚠ 请选择 C 盘以外的目录")
                         : settings.defaultDataTargetPath
-                      : '未设置，迁移时将提示选择目录'}
+                      : uiText("未设置，迁移时将提示选择目录")}
                   </p>
                 </div>
               </div>
@@ -633,8 +653,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Trash2 className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
                 </div>
                 <div className="min-w-0">
-                  <p className="setting-label">删除文件移入回收站</p>
-                  <p className="setting-desc">关闭后直接彻底删除</p>
+                  <p className="setting-label">{uiText("删除文件移入回收站")}</p>
+                  <p className="setting-desc">{uiText("关闭后直接彻底删除")}</p>
                 </div>
               </div>
               <Toggle active={settings.useRecycleBin} onChange={() => updateSetting('useRecycleBin', !settings.useRecycleBin)} />
@@ -646,8 +666,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <ShieldCheck className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div className="min-w-0">
-                  <p className="setting-label">迁移前检测文件占用</p>
-                  <p className="setting-desc">关闭后跳过逐文件检测，大目录迁移更快；占用问题会在复制阶段才发现</p>
+                  <p className="setting-label">{uiText("迁移前检测文件占用")}</p>
+                  <p className="setting-desc">{uiText("关闭后跳过逐文件检测，大目录迁移更快；占用问题会在复制阶段才发现")}</p>
                 </div>
               </div>
               <Toggle active={!settings.skipLockCheck} onChange={() => updateSetting('skipLockCheck', !settings.skipLockCheck)} />
@@ -657,7 +677,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* data management */}
         <section>
-          <SectionHeader label="数据管理" />
+          <SectionHeader label={uiText("数据管理")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             <div className="setting-item" style={{ padding: '10px 14px' }}>
               <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -665,26 +685,26 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Database className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="setting-label">数据存储目录</p>
-                  <p className="setting-desc">{isPortable === true ? '便携版数据目录，随程序目录携带' : '安装版数据目录'}</p>
+                  <p className="setting-label">{uiText("数据存储目录")}</p>
+                  <p className="setting-desc">{isPortable === true ? uiText("便携版数据目录，随程序目录携带") : uiText("安装版数据目录")}</p>
                   {dataDir && <p className="text-[11px] truncate font-mono" style={{ color: 'var(--text-tertiary)' }} title={dataDir}>{dataDir}</p>}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button onClick={handleChangeDataDir} disabled={dataDirLoading} className="btn h-7 text-[11px]">
                   {dataDirLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <FolderCog className="w-3 h-3" />}
-                  {dataDirLoading ? '迁移中' : '更改'}
+                  {dataDirLoading ? uiText("迁移中") : uiText("更改")}
                 </button>
                 <button onClick={handleOpenDataDir} className="btn h-7 text-[11px]">
                   <FolderArchive className="w-3 h-3" />
-                  前往
+                  {uiText("前往")}
                 </button>
               </div>
             </div>
 
             {/* 配置文件：位置隐蔽且容易被误删，单独提供打开入口（后端只给路径，文案在前端） */}
             {configFiles.map((entry) => {
-              const copy = CONFIG_FILE_COPY[entry.id] ?? { label: entry.id, description: '', missingDescription: '尚未生成' };
+              const copy = CONFIG_FILE_COPY[entry.id] ?? { label: entry.id, description: '', missingDescription: uiText("尚未生成") };
               return (
                 <div
                   key={entry.id}
@@ -706,7 +726,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     <button onClick={() => handleOpenConfigFile(entry)} className="btn h-7 text-[11px]">
                       <FolderArchive className="w-3 h-3" />
-                      打开所在目录
+                      {uiText("打开所在目录")}
                     </button>
                   </div>
                 </div>
@@ -717,7 +737,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* other settings */}
         <section>
-          <SectionHeader label="其他设置" />
+          <SectionHeader label={uiText("其他设置")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             <div className="setting-item" style={{ padding: '10px 14px' }}>
               <div className="flex items-center gap-3">
@@ -725,8 +745,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Activity className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">显示扫描耗时</p>
-                  <p className="setting-desc">开启后在应用管理页右上角显示加载耗时，反馈问题时可截图排查。</p>
+                  <p className="setting-label">{uiText("显示扫描耗时")}</p>
+                  <p className="setting-desc">{uiText("开启后在应用管理页右上角显示加载耗时，反馈问题时可截图排查。")}</p>
                 </div>
               </div>
               <Toggle active={settings.showScanDebug} onChange={() => updateSetting('showScanDebug', !settings.showScanDebug)} />
@@ -736,7 +756,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* maintenance */}
         <section>
-          <SectionHeader label="存储维护" />
+          <SectionHeader label={uiText("存储维护")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             {/* 自动备份：数据目录被误删时的兜底；动作按钮统一放在右侧，信息按行堆叠在左侧 */}
             <div className="setting-item" style={{ padding: '10px 14px' }}>
@@ -745,17 +765,17 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <DatabaseBackup className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="setting-label">迁移记录备份</p>
+                  <p className="setting-label">{uiText("迁移记录备份")}</p>
                   {/* 只备份记录、不备份应用文件：复制应用数据与「释放空间」的定位正好相反 */}
                   <p className="setting-desc">
                     {settings.autoBackupEnabled
-                      ? '只备份迁移记录（不含应用文件），存在数据目录之外，数据目录被误删时可一键导回。默认与应用数据在同一块磁盘，建议定期复制到其他磁盘。'
-                      : '已关闭：仅在手动点击「立即备份」时备份记录。'}
+                      ? uiText("只备份迁移记录（不含应用文件），存在数据目录之外，数据目录被误删时可一键导回。默认与应用数据在同一块磁盘，建议定期复制到其他磁盘。")
+                      : uiText("已关闭：仅在手动点击「立即备份」时备份记录。")}
                   </p>
                   {backupInfo?.exists && (
                     <p className="text-[11px] truncate" style={{ color: 'var(--text-tertiary)' }}>
-                      {backupInfo.history_count} 条记录 · 最近备份{' '}
-                      {backupInfo.saved_at > 0 ? new Date(backupInfo.saved_at).toLocaleString('zh-CN') : '未知'}
+                      {backupInfo.history_count} {uiText("条记录 · 最近备份")}{' '}
+                      {backupInfo.saved_at > 0 ? new Date(backupInfo.saved_at).toLocaleString(uiLocale()) : uiText("未知")}
                     </p>
                   )}
                   {backupInfo && (
@@ -768,18 +788,18 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button onClick={handleBackupNow} disabled={backupRunning} className="btn h-7 text-[11px]">
                   {backupRunning ? <Loader2 className="w-3 h-3 animate-spin" /> : <DatabaseBackup className="w-3 h-3" />}
-                  {backupRunning ? '备份中...' : '立即备份'}
+                  {backupRunning ? uiText("备份中...") : uiText("立即备份")}
                 </button>
-                <button onClick={handleOpenBackupDir} className="btn h-7 text-[11px]" title="打开备份目录">
+                <button onClick={handleOpenBackupDir} className="btn h-7 text-[11px]" title={uiText("打开备份目录")}>
                   <FolderArchive className="w-3 h-3" />
-                  前往
+                  {uiText("前往")}
                 </button>
                 <button
                   onClick={handleToggleAutoBackup}
                   className="btn h-7 text-[11px]"
-                  title={settings.autoBackupEnabled ? '关闭后不再自动备份' : '开启自动备份'}
+                  title={settings.autoBackupEnabled ? uiText("关闭后不再自动备份") : uiText("开启自动备份")}
                 >
-                  {settings.autoBackupEnabled ? '关闭自动备份' : '开启自动备份'}
+                  {settings.autoBackupEnabled ? uiText("关闭自动备份") : uiText("开启自动备份")}
                 </button>
               </div>
             </div>
@@ -789,21 +809,21 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <Trash2 className="w-4 h-4" style={{ color: 'var(--color-danger)' }} />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="setting-label">清理无效记录</p>
+                <p className="setting-label">{uiText("清理无效记录")}</p>
                 <p className="setting-desc" style={{ marginBottom: '12px' }}>
-                  扫描并清理目标丢失、链接断裂或已消失的无效记录。先预览，再确认清理。
+                  {uiText("扫描并清理目标丢失、链接断裂或已消失的无效记录。先预览，再确认清理。")}
                 </p>
 
                 <button onClick={handlePreviewGhostLinks} disabled={ghostScanning} className="btn h-7 text-[12px]">
                   {ghostScanning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                  {ghostScanning ? '扫描中...' : '扫描幽灵链接'}
+                  {ghostScanning ? uiText("扫描中...") : uiText("扫描幽灵链接")}
                 </button>
 
                 {ghostPreview && ghostPreview.entries.length > 0 && (
                   <div className="mt-3">
                     <div className="rounded border p-3 mb-3 text-[11px]" style={{ borderColor: 'var(--border-color-strong)', maxHeight: '200px', overflowY: 'auto' }}>
                       <p className="font-medium mb-2" style={{ color: 'var(--color-warning)' }}>
-                        发现 {ghostPreview.entries.length} 条幽灵链接（{formatSize(ghostPreview.total_size)}）
+                        {uiText("发现")} {ghostPreview.entries.length} {uiText("条幽灵链接（")}{formatSize(ghostPreview.total_size)}{uiText("）")}
                       </p>
                       {ghostPreview.entries.map(e => (
                         <div key={e.record_id} className="py-1 border-b last:border-0" style={{ borderColor: 'var(--border-color)' }}>
@@ -817,17 +837,17 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                                 ? 'var(--color-danger)'
                                 : 'var(--color-warning)',
                             }}>
-                              {e.damage_type === 'target_missing' && '目标丢失'}
-                              {e.damage_type === 'junction_broken' && '链接断裂'}
-                              {e.damage_type === 'original_missing' && '源路径消失'}
+                              {e.damage_type === 'target_missing' && uiText("目标丢失")}
+                              {e.damage_type === 'junction_broken' && uiText("链接断裂")}
+                              {e.damage_type === 'original_missing' && uiText("源路径消失")}
                             </span>
                           </div>
                           <p className="text-[10px] mt-0.5" style={{ color: 'var(--text-tertiary)' }}>
                             {e.damage_type === 'target_missing'
-                              ? `目标: ${e.target_path}`
+                              ? uiText("目标: {0}", e.target_path)
                               : e.damage_type === 'junction_broken'
-                              ? `原路径不再是链接: ${e.original_path}`
-                              : `原链接已消失: ${e.original_path}`
+                              ? uiText("原路径不再是链接: {0}", e.original_path)
+                              : uiText("原链接已消失: {0}", e.original_path)
                             }
                           </p>
                         </div>
@@ -836,9 +856,9 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                     <div className="flex items-center gap-2">
                       <button onClick={handleCleanGhostLinks} disabled={cleaning} className="btn btn-danger h-7 text-[11px]">
                         {cleaning ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                        {cleaning ? '清理中...' : '确认清理'}
+                        {cleaning ? uiText("清理中...") : uiText("确认清理")}
                       </button>
-                      <button onClick={() => setGhostPreview(null)} disabled={cleaning} className="btn btn-ghost h-7 text-[11px]">取消</button>
+                      <button onClick={() => setGhostPreview(null)} disabled={cleaning} className="btn btn-ghost h-7 text-[11px]">{uiText("取消")}</button>
                     </div>
                   </div>
                 )}
@@ -849,9 +869,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                     color: cleanResult.cleaned_count > 0 ? 'var(--color-success)' : 'var(--text-tertiary)',
                   }}>
                     {cleanResult.cleaned_count > 0
-                      ? `已清理 ${cleanResult.cleaned_count} 条记录（${formatSize(cleanResult.cleaned_size)}）
-`
-                      : '未发现无效记录'}
+                      ? uiText("已清理 {0} 条记录（{1}）\n", cleanResult.cleaned_count, formatSize(cleanResult.cleaned_size))
+                      : uiText("未发现无效记录")}
                     {cleanResult.errors.length > 0 && (
                       <div style={{ color: 'var(--color-danger)', marginTop: '4px', whiteSpace: 'pre-line' }}>
                         {cleanResult.errors.map((err, i) => <div key={i}>{err}</div>)}
@@ -862,27 +881,27 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
                 {/* export/import */}
                 <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--border-color)' }}>
-                  <p className="text-[11px] mb-2" style={{ color: 'var(--text-tertiary)' }}>导入/导出历史记录</p>
+                  <p className="text-[11px] mb-2" style={{ color: 'var(--text-tertiary)' }}>{uiText("导入/导出历史记录")}</p>
                   <div className="flex items-center gap-2">
                     <button onClick={async () => {
                       try {
-                        const sel = await open({ directory: true, multiple: false, title: '选择导出目录' });
+                        const sel = await open({ directory: true, multiple: false, title: uiText("选择导出目录") });
                         if (!sel || typeof sel !== 'string') return;
                         await invoke('export_history', { destPath: `${sel}\\migration_history.json` });
-                        showToast('历史记录已导出', 'success');
-                      } catch (e) { showToast(`导出失败: ${e}`, 'error'); }
+                        showToast(uiText("历史记录已导出"), 'success');
+                      } catch (e) { showToast(uiText("导出失败: {0}", e), 'error'); }
                     }} className="btn h-7 text-[11px]">
-                      <Database className="w-3 h-3" />导出
+                      <Database className="w-3 h-3" />{uiText("导出")}
                     </button>
                     <button onClick={async () => {
                       try {
-                        const sel = await open({ multiple: false, title: '选择历史记录文件', filters: [{ name: 'JSON', extensions: ['json'] }] });
+                        const sel = await open({ multiple: false, title: uiText("选择历史记录文件"), filters: [{ name: 'JSON', extensions: ['json'] }] });
                         if (!sel || typeof sel !== 'string') return;
                         const added = await invoke<number>('import_history', { srcPath: sel });
-                        showToast(`已导入 ${added} 条新记录`, 'success'); await loadStats();
-                      } catch (e) { showToast(`导入失败: ${e}`, 'error'); }
+                        showToast(uiText("已导入 {0} 条新记录", added), 'success'); await loadStats();
+                      } catch (e) { showToast(uiText("导入失败: {0}", e), 'error'); }
                     }} className="btn h-7 text-[11px]">
-                      <Database className="w-3 h-3" />导入
+                      <Database className="w-3 h-3" />{uiText("导入")}
                     </button>
                   </div>
                 </div>
@@ -893,7 +912,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* 更新 */}
         <section>
-          <SectionHeader label="更新" />
+          <SectionHeader label={uiText("更新")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)', padding: '10px 14px' }}>
             <div className="flex items-center gap-3">
               <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
@@ -902,20 +921,20 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="setting-label">
-                  {isPortable === true ? '便携版更新' : isPortable === null ? '准备更新服务...' : updateStatus === 'idle' && '检查更新'}
-                  {updateStatus === 'checking' && '检测中...'}
-                  {updateStatus === 'up-to-date' && '已是最新版本'}
-                  {updateStatus === 'available' && updateInfo && `发现新版本 v${updateInfo.version}`}
-                  {updateStatus === 'downloading' && `正在下载 ${downloadProgress}%`}
-                  {updateStatus === 'installing' && '安装中...'}
-                  {updateStatus === 'error' && '更新失败'}
+                  {isPortable === true ? uiText("便携版更新") : isPortable === null ? uiText("准备更新服务...") : updateStatus === 'idle' && uiText("检查更新")}
+                  {updateStatus === 'checking' && uiText("检测中...")}
+                  {updateStatus === 'up-to-date' && uiText("已是最新版本")}
+                  {updateStatus === 'available' && updateInfo && uiText("发现新版本 v{0}", updateInfo.version)}
+                  {updateStatus === 'downloading' && uiText("正在下载 {0}%", downloadProgress)}
+                  {updateStatus === 'installing' && uiText("安装中...")}
+                  {updateStatus === 'error' && uiText("更新失败")}
                 </p>
                 <p className="setting-desc">
                   {isPortable === true
-                    ? '便携版不自动更新，请手动下载最新版本'
+                    ? uiText("便携版不自动更新，请手动下载最新版本")
                     : isPortable === null
-                      ? '正在确认当前发行模式'
-                    : <>当前版本：v{appVersion}{updateStatus === 'available' && updateInfo?.notes && ` — ${updateInfo.notes}`}</>}
+                      ? uiText("正在确认当前发行模式")
+                    : <>{uiText("当前版本：v")}{appVersion}{updateStatus === 'available' && updateInfo?.notes && ` — ${updateInfo.notes}`}</>}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -924,20 +943,20 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                     onClick={() => { openUrl(PORTABLE_UPDATE_URL).catch(() => undefined); }}
                     className="btn btn-primary h-7 text-[11px]"
                   >
-                    打开下载页
+                    {uiText("打开下载页")}
                   </button>
                 ) : isPortable === null ? (
-                  <button disabled className="btn h-7 text-[11px]">准备中...</button>
+                  <button disabled className="btn h-7 text-[11px]">{uiText("准备中...")}</button>
                 ) : updateStatus === 'idle' || updateStatus === 'error' || updateStatus === 'up-to-date' ? (
                   <button onClick={() => checkForUpdate()}
                     className="btn h-7 text-[11px]">
                     <RefreshCw className="w-3 h-3" />
-                    {updateStatus === 'up-to-date' ? '重新检测' : '检测更新'}
+                    {updateStatus === 'up-to-date' ? uiText("重新检测") : uiText("检测更新")}
                   </button>
                 ) : updateStatus === 'available' ? (
                   <button onClick={() => downloadAndInstall()} className="btn btn-primary h-7 text-[11px]">
                     <RefreshCw className="w-3 h-3" />
-                    立即更新
+                    {uiText("立即更新")}
                   </button>
                 ) : null}
               </div>
@@ -947,7 +966,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* help */}
         <section>
-          <SectionHeader label="帮助" />
+          <SectionHeader label={uiText("帮助")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             <button onClick={() => setManualOpen(true)}
               className="setting-item setting-item-clickable w-full text-left"
@@ -957,8 +976,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <BookOpen className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">用户手册</p>
-                  <p className="setting-desc">了解功能原理、软链接机制及使用协议</p>
+                  <p className="setting-label">{uiText("用户手册")}</p>
+                  <p className="setting-desc">{uiText("了解功能原理、软链接机制及使用协议")}</p>
                 </div>
               </div>
               <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-tertiary)' }} />
@@ -968,11 +987,11 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
 
         {/* about */}
         <section>
-          <SectionHeader label="关于" />
+          <SectionHeader label={uiText("关于")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             {/* Viap 官网 — 整行可点，右侧保留版本号并补一个外链图标，与下方 GitHub / 更新日志一致 */}
             <a href="https://viap.evan666.cc/" target="_blank" rel="noopener noreferrer"
-              title="前往 Viap 官网"
+              title={uiText("前往 Viap 官网")}
               className="setting-item no-underline"
               style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer' }}>
               <div className="flex items-center gap-3">
@@ -1012,7 +1031,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <BookOpen className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
                 </div>
-                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>更新日志</span>
+                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>{uiText("更新日志")}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>CHANGELOG.md</span>
@@ -1026,7 +1045,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <Video className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
                 </div>
-                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>B站/抖音同名</span>
+                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>{uiText("B站/抖音同名")}</span>
               </div>
               <button
                 onClick={() => handleCopy('Evan的像素空间', 'bilibili')}
@@ -1047,7 +1066,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <Users className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
                 </div>
-                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>QQ交流群</span>
+                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>{uiText("QQ交流群")}</span>
               </div>
               <button
                 onClick={() => handleCopy('834582563', 'qq')}
@@ -1069,7 +1088,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <MessageSquare className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
                 </div>
-                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>反馈/建议</span>
+                <span className="text-[12px]" style={{ color: 'var(--text-primary)' }}>{uiText("反馈/建议")}</span>
               </div>
               <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-tertiary)' }} />
             </button>
@@ -1083,8 +1102,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Rocket className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">更多实用工具</p>
-                  <p className="setting-desc">LightC × BinlockX — Windows 本地痛点一站式解决方案</p>
+                  <p className="setting-label">{uiText("更多实用工具")}</p>
+                  <p className="setting-desc">{uiText("LightC × BinlockX — Windows 本地痛点一站式解决方案")}</p>
                 </div>
               </div>
               <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-tertiary)' }} />
@@ -1099,8 +1118,8 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                   <Heart className="w-4 h-4" style={{ color: 'var(--color-danger)' }} />
                 </div>
                 <div>
-                  <p className="setting-label">支持作者</p>
-                  <p className="setting-desc">如果 Viap 帮到了你，欢迎请我喝杯咖啡</p>
+                  <p className="setting-label">{uiText("支持作者")}</p>
+                  <p className="setting-desc">{uiText("如果 Viap 帮到了你，欢迎请我喝杯咖啡")}</p>
                 </div>
               </div>
               <ChevronRight className="w-3.5 h-3.5" style={{ color: 'var(--text-tertiary)' }} />

@@ -80,11 +80,14 @@ fn decode_signature_content(content: &str) -> Result<Signature, String> {
 
     let decoded = STANDARD
         .decode(trimmed)
-        .map_err(|error| format!("签名外层 Base64 解码失败: {error}"))?;
+        .map_err(|error| crate::localized_format!("签名外层 Base64 解码失败: {error}",
+            "Could not decode the Base64 signature: {error}"))?;
     let minisign_text = String::from_utf8(decoded)
-        .map_err(|error| format!("签名内层文本编码无效: {error}"))?;
+        .map_err(|error| crate::localized_format!("签名内层文本编码无效: {error}",
+            "Invalid signature text encoding: {error}"))?;
     Signature::decode(&minisign_text)
-        .map_err(|error| format!("Minisign 签名内容解析失败: {error}"))
+        .map_err(|error| crate::localized_format!("Minisign 签名内容解析失败: {error}",
+            "Could not parse Minisign signature: {error}"))
 }
 
 fn result(
@@ -102,10 +105,13 @@ fn result(
 fn load_public_key() -> Result<PublicKey, String> {
     let key_bytes = STANDARD
         .decode(UPDATER_PUBLIC_KEY)
-        .map_err(|error| format!("公钥 Base64 解码失败: {error}"))?;
+        .map_err(|error| crate::localized_format!("公钥 Base64 解码失败: {error}",
+            "Could not decode Base64 public key: {error}"))?;
     let key_text =
-        String::from_utf8(key_bytes).map_err(|error| format!("公钥文本编码无效: {error}"))?;
-    PublicKey::decode(&key_text).map_err(|error| format!("Minisign 公钥解析失败: {error}"))
+        String::from_utf8(key_bytes).map_err(|error| crate::localized_format!("公钥文本编码无效: {error}",
+            "Invalid public key text encoding: {error}"))?;
+    PublicKey::decode(&key_text).map_err(|error| crate::localized_format!("Minisign 公钥解析失败: {error}",
+        "Could not parse Minisign public key: {error}"))
 }
 
 async fn download_signature(
@@ -124,8 +130,8 @@ async fn download_signature(
         return Ok(None);
     }
     if !response.status().is_success() {
-        return Err(SignatureFetchError::Remote(format!(
-            "GitHub 返回 HTTP {}",
+        return Err(SignatureFetchError::Remote(crate::localized_format!("GitHub 返回 HTTP {}",
+                "GitHub returned HTTP {}",
             response.status()
         )));
     }
@@ -184,8 +190,8 @@ fn verify_local_file(
     let mut verifiers = Vec::with_capacity(decoded_signatures.len());
     for (asset_name, signature) in &decoded_signatures {
         let verifier = public_key.verify_stream(signature).map_err(|error| {
-            LocalVerificationError::Signature(format!(
-                "签名 {} 不支持流式校验: {error}",
+            LocalVerificationError::Signature(crate::localized_format!("签名 {} 不支持流式校验: {error}",
+                    "Signature {} does not support streaming verification: {error}",
                 asset_name
             ))
         })?;
@@ -193,11 +199,13 @@ fn verify_local_file(
     }
 
     let mut file = File::open(path)
-        .map_err(|error| LocalVerificationError::File(format!("无法读取当前程序文件: {error}")))?;
+        .map_err(|error| LocalVerificationError::File(crate::localized_format!("无法读取当前程序文件: {error}",
+            "Could not open the running executable: {error}")))?;
     let mut buffer = [0u8; 1024 * 1024];
     loop {
         let bytes_read = file.read(&mut buffer).map_err(|error| {
-            LocalVerificationError::File(format!("读取当前程序文件失败: {error}"))
+            LocalVerificationError::File(crate::localized_format!("读取当前程序文件失败: {error}",
+                "Could not read the running executable: {error}"))
         })?;
         if bytes_read == 0 {
             break;
@@ -212,8 +220,8 @@ fn verify_local_file(
             Ok(()) => return Ok(Some((*asset_name).clone())),
             Err(MinisignError::InvalidSignature) => {}
             Err(error) => {
-                return Err(LocalVerificationError::Signature(format!(
-                    "签名 {} 校验失败: {error}",
+                return Err(LocalVerificationError::Signature(crate::localized_format!("签名 {} 校验失败: {error}",
+                        "Failed to verify signature {}: {error}",
                     asset_name
                 )))
             }
@@ -233,7 +241,8 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
         Err(error) => {
             return result(
                 IntegrityStatus::LocalFileError,
-                format!("无法定位当前程序文件: {error}"),
+                crate::localized_format!("无法定位当前程序文件: {error}",
+                    "Could not locate the running executable: {error}"),
                 None,
             )
         }
@@ -249,7 +258,8 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
         Err(error) => {
             return result(
                 IntegrityStatus::ConfigurationError,
-                format!("创建网络校验服务失败: {error}"),
+                crate::localized_format!("创建网络校验服务失败: {error}",
+                    "Could not initialize online verification: {error}"),
                 None,
             )
         }
@@ -261,14 +271,16 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
         Err(SignatureFetchError::Network(error)) => {
             return result(
                 IntegrityStatus::NetworkError,
-                format!("无法连接 GitHub，暂时无法完成校验，请稍后重试: {error}"),
+                crate::localized_format!("无法连接 GitHub，暂时无法完成校验，请稍后重试: {error}",
+                    "Could not connect to GitHub to verify this file. Try again later: {error}"),
                 None,
             )
         }
         Err(SignatureFetchError::Remote(error)) => {
             return result(
                 IntegrityStatus::NetworkError,
-                format!("GitHub 暂时无法提供校验文件，请稍后重试: {error}"),
+                crate::localized_format!("GitHub 暂时无法提供校验文件，请稍后重试: {error}",
+                    "The verification file is temporarily unavailable on GitHub. Try again later: {error}"),
                 None,
             )
         }
@@ -281,7 +293,8 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
     if downloaded.is_empty() {
         return result(
             IntegrityStatus::SignatureNotFound,
-            format!("未找到版本 {tag} 对应的程序签名文件，请确认当前版本来自官方发布渠道"),
+            crate::localized_format!("未找到版本 {tag} 对应的程序签名文件，请确认当前版本来自官方发布渠道",
+                "No executable signature found for release {tag}. Check where you downloaded this version."),
             None,
         );
     }
@@ -296,7 +309,8 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
         Err(error) => {
             return result(
                 IntegrityStatus::LocalFileError,
-                format!("完整性校验线程异常，请稍后重试: {error}"),
+                crate::localized_format!("完整性校验线程异常，请稍后重试: {error}",
+                    "Integrity verification did not finish. Try again later: {error}"),
                 None,
             )
         }
@@ -305,23 +319,23 @@ pub async fn verify_file_integrity(app_handle: tauri::AppHandle) -> IntegrityChe
     match verification {
         Ok(Some(asset_name)) => result(
             IntegrityStatus::Verified,
-            "文件完整性校验通过，当前程序安全",
+            crate::i18n::text("文件完整性校验通过，当前程序安全", "Integrity verified. The executable matches its release signature."),
             Some(asset_name),
         ),
         // 候选签名一个不缺、却全部不匹配，才能断定本地 exe 被改过。
         Ok(None) if missing.is_empty() => result(
             IntegrityStatus::Tampered,
-            "签名与当前程序内容不一致，当前程序可能已被篡改",
+            crate::i18n::text("签名与当前程序内容不一致，当前程序可能已被篡改", "The executable does not match the signature. It may have been modified."),
             None,
         ),
         // 还有候选没下载到，就不能排除「运行的正是一个缺签名的发行形态」，
         // 此时报篡改是误报，只能如实说明无法判断。
         Ok(None) => result(
             IntegrityStatus::SignatureIncomplete,
-            format!(
-                "当前 Release 缺少 {} 个发行形态的程序签名（{}），无法可靠判断当前程序是否被篡改",
+            crate::localized_format!("当前 Release 缺少 {} 个发行形态的程序签名（{}），无法可靠判断当前程序是否被篡改",
+                    "The release is missing {} executable signatures ({}). Integrity could not be determined.",
                 missing.len(),
-                missing.join("、")
+                missing.join(crate::i18n::text("、", ", "))
             ),
             None,
         ),

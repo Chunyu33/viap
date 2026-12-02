@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 残留清理弹窗组件
 // 极简风格：半透明背景 + 高对比风险操作按钮
 
@@ -8,9 +9,9 @@ import { AppProcessInfo, LeftoverItem, SystemTrace } from '../types';
 
 /** 残留类型展示名：后端用稳定标识（Folder/File/Registry），本地化放在展示层 */
 const LEFTOVER_TYPE_LABELS: Record<string, string> = {
-  Folder: '文件夹',
-  File: '文件',
-  Registry: '注册表',
+  Folder: uiText("文件夹"),
+  File: uiText("文件"),
+  Registry: uiText("注册表"),
 };
 
 function formatLeftoverType(itemType: string): string {
@@ -74,19 +75,19 @@ export default function CleanupModal({
           >
             <div className="pr-4 min-w-0">
               <h2 className="text-base font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {scanning ? '残留扫描' : '残留清理'}
+                {scanning ? uiText("残留扫描") : uiText("残留清理")}
               </h2>
               <p className="text-xs mt-1" style={{ color: 'var(--text-secondary)' }}>
                 {scanning
-                  ? `正在检测 ${appName} 的残留文件...`
-                  : `${appName} · 共 ${items.length} 项残留，已默认全部选中`}
+                  ? uiText("正在检测 {0} 的残留文件...", appName)
+                  : uiText("{0} · 共 {1} 项残留，已默认全部选中", appName, items.length)}
               </p>
             </div>
             <button
               onClick={onClose}
               disabled={loading || scanning}
               className="btn btn-ghost btn-icon flex-shrink-0"
-              aria-label="关闭弹窗"
+              aria-label={uiText("关闭弹窗")}
             >
               <X className="w-4 h-4" />
             </button>
@@ -97,10 +98,10 @@ export default function CleanupModal({
             <div className="mx-5 mt-3 rounded-lg px-3 py-2.5" style={{ background: 'var(--color-warning-light)' }}>
               <p className="text-[12px] font-medium" style={{ color: 'var(--color-warning)' }}>
                 <AlertTriangle className="w-3.5 h-3.5 inline mr-1" />
-                检测到 {appProcesses.length} 个相关进程正在运行，删除会失败
+                {uiText("检测到")} {appProcesses.length} {uiText("个相关进程正在运行，删除会失败")}
               </p>
-              <p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} title={appProcesses.map(p => `${p.name} (${p.pid})`).join('、')}>
-                {appProcesses.map(p => `${p.name} (${p.pid})`).join('、')}
+              <p className="mt-1 text-[11px] truncate" style={{ color: 'var(--text-secondary)' }} title={appProcesses.map(p => `${p.name} (${p.pid})`).join(uiText("、"))}>
+                {appProcesses.map(p => `${p.name} (${p.pid})`).join(uiText("、"))}
               </p>
               {onKillProcesses && (
                 <button
@@ -109,7 +110,7 @@ export default function CleanupModal({
                   className="btn h-7 text-[11px] mt-2"
                 >
                   {killingProcesses ? <LoaderCircle className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
-                  {killingProcesses ? '结束中...' : '结束这些进程'}
+                  {killingProcesses ? uiText("结束中...") : uiText("结束这些进程")}
                 </button>
               )}
             </div>
@@ -120,12 +121,12 @@ export default function CleanupModal({
             <div className="mx-5 mt-3 rounded-lg px-3 py-2.5" style={{ background: 'var(--bg-panel-block)' }}>
               <p className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                 <Server className="w-3.5 h-3.5 inline mr-1" />
-                检测到 {systemTraces.length} 项系统痕迹（需手动处理）
+                {uiText("检测到")} {systemTraces.length} {uiText("项系统痕迹（需手动处理）")}
               </p>
               <div className="mt-1 max-h-[72px] overflow-y-auto text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
                 {systemTraces.map((trace) => (
                   <div key={`${trace.kind}-${trace.name}`} className="break-all">
-                    · [{trace.kind === 'service' ? '服务' : trace.kind === 'driver' ? '驱动' : '计划任务'}] {trace.name}
+                    · [{trace.kind === 'service' ? uiText("服务") : trace.kind === 'driver' ? uiText("驱动") : uiText("计划任务")}] {trace.name}
                   </div>
                 ))}
               </div>
@@ -143,13 +144,13 @@ export default function CleanupModal({
         >
           <div className="flex items-center gap-2">
             <span style={{ color: 'var(--text-secondary)', fontSize: 'var(--font-size-sm)' }}>
-              已选 {selectedCount}/{items.length}
+              {uiText("已选")} {selectedCount}/{items.length}
             </span>
             {items.length > 0 && (
               <span
                 className="cursor-pointer"
                 style={{ color: 'var(--color-warning)', fontSize: 'var(--font-size-xs)' }}
-                title="删除后不可恢复"
+                title={uiText("删除后不可恢复")}
               >
                 <AlertTriangle className="w-3 h-3 inline" />
               </span>
@@ -157,7 +158,7 @@ export default function CleanupModal({
           </div>
           <div className="flex items-center" style={{ gap: 'var(--spacing-2)' }}>
             <button className="btn btn-sm" onClick={onClose} disabled={loading}>
-              {items.length === 0 ? '关闭' : '取消'}
+              {items.length === 0 ? uiText("关闭") : uiText("取消")}
             </button>
             {items.length > 0 && (
               <button
@@ -173,12 +174,12 @@ export default function CleanupModal({
                 {loading ? (
                   <>
                     <LoaderCircle className="w-3.5 h-3.5 animate-spin" />
-                    清理中...
+                    {uiText("清理中...")}
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    确认清理
+                    {uiText("确认清理")}
                   </>
                 )}
               </button>
@@ -192,16 +193,16 @@ export default function CleanupModal({
           <ScanSearch className="w-8 h-8 animate-pulse" style={{ color: 'var(--color-primary)' }} />
           <div className="text-center">
             <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-              正在扫描残留文件...
+              {uiText("正在扫描残留文件...")}
             </p>
             <p className="text-[11px] mt-1" style={{ color: 'var(--text-tertiary)' }}>
-              检测 AppData / LocalAppData / ProgramData 及注册表
+              {uiText("检测 AppData / LocalAppData / ProgramData 及注册表")}
             </p>
           </div>
         </div>
       ) : items.length === 0 ? (
         <div className="py-10 text-center">
-          <p style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-size-sm)' }}>未发现可清理残留</p>
+          <p style={{ color: 'var(--text-tertiary)', fontSize: 'var(--font-size-sm)' }}>{uiText("未发现可清理残留")}</p>
         </div>
       ) : (
         <div className="flex flex-col" style={{ gap: 'var(--spacing-2)' }}>
@@ -222,7 +223,7 @@ export default function CleanupModal({
                   checked={item.selected}
                   onChange={() => onToggleItem(item.path)}
                   disabled={loading}
-                  aria-label={`${item.selected ? '取消选择' : '选择'} ${item.path}`}
+                  aria-label={`${item.selected ? uiText("取消选择") : uiText("选择")} ${item.path}`}
                   className="peer absolute inset-0 z-10 m-0 h-4 w-4 cursor-pointer opacity-0 disabled:cursor-default"
                 />
                 <span

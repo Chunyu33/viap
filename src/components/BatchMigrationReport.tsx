@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 批量迁移结果清单
 //
 // 批量过程中不能用 toast 报错：toast 只有一个槽位，连续失败会互相覆盖，
@@ -8,9 +9,9 @@ import Modal from './Modal';
 import type { BatchItemStatus, BatchReportItem } from '../utils/batchMigration';
 
 const STATUS_META: Record<BatchItemStatus, { label: string; color: string; background: string }> = {
-  success: { label: '成功', color: 'var(--color-success)', background: 'var(--color-success-light)' },
-  failed: { label: '失败', color: 'var(--color-danger)', background: 'var(--color-danger-light)' },
-  skipped: { label: '跳过', color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' },
+  success: { label: uiText("成功"), color: 'var(--color-success)', background: 'var(--color-success-light)' },
+  failed: { label: uiText("失败"), color: 'var(--color-danger)', background: 'var(--color-danger-light)' },
+  skipped: { label: uiText("跳过"), color: 'var(--text-tertiary)', background: 'var(--bg-row-hover)' },
 };
 
 /** 失败原因常常是后端的多行长文案，列表里只留开头，完整内容放进 title 供悬停查看 */
@@ -44,24 +45,24 @@ export default function BatchMigrationReport({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={`${title}结果`}
+      title={uiText("{0}结果", title)}
       width={520}
       footer={(
         <div
           className="flex items-center justify-end gap-2 px-5 py-3"
           style={{ borderTop: '1px solid var(--border-color)', background: 'var(--bg-modal-footer)' }}
         >
-          <button onClick={onClose} className="btn btn-primary btn-sm">知道了</button>
+          <button onClick={onClose} className="btn btn-primary btn-sm">{uiText("知道了")}</button>
         </div>
       )}
     >
       <div className="flex flex-col gap-3 text-[12px]">
         {/* 先给结论，再列明细 */}
         <div className="flex items-center gap-4 flex-wrap">
-          <span style={{ color: 'var(--color-success)' }}>成功 {successCount}</span>
-          {failedCount > 0 && <span style={{ color: 'var(--color-danger)' }}>失败 {failedCount}</span>}
-          {skippedCount > 0 && <span style={{ color: 'var(--text-tertiary)' }}>跳过 {skippedCount}</span>}
-          {cancelled && <span style={{ color: 'var(--text-tertiary)' }}>· 已手动停止</span>}
+          <span style={{ color: 'var(--color-success)' }}>{uiText("成功")} {successCount}</span>
+          {failedCount > 0 && <span style={{ color: 'var(--color-danger)' }}>{uiText("失败")} {failedCount}</span>}
+          {skippedCount > 0 && <span style={{ color: 'var(--text-tertiary)' }}>{uiText("跳过")} {skippedCount}</span>}
+          {cancelled && <span style={{ color: 'var(--text-tertiary)' }}>{uiText("· 已手动停止")}</span>}
         </div>
 
         <div className="flex flex-col max-h-[320px] overflow-y-auto">

@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 数据迁移页面 — 桌面工具风格
 // 紧凑行布局，弱化操作视觉
 
@@ -119,15 +120,15 @@ async function resolveDataMigrationTarget(
   showTargetPicker: (defaultPath: string, itemName: string) => Promise<'default' | 'custom' | null>,
 ): Promise<string | null> {
   if (defaultPath) {
-    const action = await showTargetPicker(defaultPath, `文件夹 "${folderName}" 将迁移到此目录`);
+    const action = await showTargetPicker(defaultPath, uiText("文件夹 \"{0}\" 将迁移到此目录", folderName));
     if (action === 'default') return defaultPath;
     if (action === null) return null;
     // action === 'custom' → 继续往下打开文件夹选择器
   } else {
     // 无有效默认路径，引导前往设置
     const goSettings = await confirm(
-      '未设置默认迁移目录。\n\n是否前往设置页进行配置？',
-      { title: '未配置迁移目录', kind: 'info', okLabel: '前往设置', cancelLabel: '取消' },
+      uiText("未设置默认迁移目录。\n\n是否前往设置页进行配置？"),
+      { title: uiText("未配置迁移目录"), kind: 'info', okLabel: uiText("前往设置"), cancelLabel: uiText("取消") },
     );
     if (goSettings) {
       navigateToSettings?.('settings');
@@ -139,7 +140,7 @@ async function resolveDataMigrationTarget(
   const targetDir = await open({
     directory: true,
     multiple: false,
-    title: `选择迁移目录文件夹 - ${folderName}`,
+    title: uiText("选择迁移目录文件夹 - {0}", folderName),
   });
   return targetDir as string | null;
 }
@@ -161,7 +162,7 @@ function RiskConfirmModal({
           </div>
           <div>
             <h3 className="text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-              {isSystem ? '高风险操作' : '确认迁移'}
+              {isSystem ? uiText("高风险操作") : uiText("确认迁移")}
             </h3>
             <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
               {folder.display_name} — {formatSize(folder.size)}
@@ -172,28 +173,28 @@ function RiskConfirmModal({
         <div className="mb-5 text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
           {isSystem ? (
             <>
-              <p className="mb-2">迁移系统文件夹 <strong>{folder.display_name}</strong> 可能导致：</p>
+              <p className="mb-2">{uiText("迁移系统文件夹")} <strong>{folder.display_name}</strong> {uiText("可能导致：")}</p>
               <ul className="list-disc pl-4 mb-2">
-                <li>部分应用无法正常访问该文件夹</li>
-                <li>Windows 系统功能异常</li>
-                <li>OneDrive 等服务出现问题</li>
+                <li>{uiText("部分应用无法正常访问该文件夹")}</li>
+                <li>{uiText("Windows 系统功能异常")}</li>
+                <li>{uiText("OneDrive 等服务出现问题")}</li>
               </ul>
             </>
           ) : (
             <>
-              <p className="mb-2">即将迁移 <strong>{folder.display_name}</strong>。</p>
+              <p className="mb-2">{uiText("即将迁移")} <strong>{folder.display_name}</strong>{uiText("。")}</p>
               <ul className="list-disc pl-4">
-                <li>请确认已关闭相关应用</li>
-                <li>目标磁盘需有足够空间</li>
+                <li>{uiText("请确认已关闭相关应用")}</li>
+                <li>{uiText("目标磁盘需有足够空间")}</li>
               </ul>
             </>
           )}
         </div>
 
         <div className="flex justify-end gap-2">
-          <button onClick={onCancel} className="btn h-7 text-[12px]">取消</button>
+          <button onClick={onCancel} className="btn h-7 text-[12px]">{uiText("取消")}</button>
           <button onClick={onConfirm} className="btn btn-danger h-7 text-[12px]">
-            {isSystem ? '我了解风险，继续' : '确认迁移'}
+            {isSystem ? uiText("我了解风险，继续") : uiText("确认迁移")}
           </button>
         </div>
     </Modal>
@@ -270,17 +271,17 @@ function FolderRow({
           {folder.display_name}
         </span>
         <div className="flex items-center gap-1.5 flex-shrink-0">
-          {notFound && <span className="badge" style={{ color: 'var(--text-tertiary)' }}>未检测到</span>}
+          {notFound && <span className="badge" style={{ color: 'var(--text-tertiary)' }}>{uiText("未检测到")}</span>}
           {!notFound && isSystem && !folder.is_junction && (
-            <span className="badge" style={{ color: 'var(--color-warning)', background: 'var(--color-warning-light)' }}>系统</span>
+            <span className="badge" style={{ color: 'var(--color-warning)', background: 'var(--color-warning-light)' }}>{uiText("系统")}</span>
           )}
-          {isCustom && <span className="badge badge-primary">自定义</span>}
-          {folder.is_junction && <span className="badge badge-success"><Link2 className="w-2.5 h-2.5" />已迁移</span>}
+          {isCustom && <span className="badge badge-primary">{uiText("自定义")}</span>}
+          {folder.is_junction && <span className="badge badge-success"><Link2 className="w-2.5 h-2.5" />{uiText("已迁移")}</span>}
         </div>
         <span className="text-[11px] truncate flex-1 min-w-0" style={{ color: 'var(--text-tertiary)' }} title={folder.path}>
           {folder.is_junction && folder.junction_target
             ? `→ ${folder.junction_target}`
-            : notFound ? `默认: ${folder.path}` : folder.path}
+            : notFound ? uiText("默认: {0}", folder.path) : folder.path}
         </span>
       </div>
 
@@ -292,18 +293,18 @@ function FolderRow({
       {/* actions — 容器统一阻止冒泡：整行现在点一下就切换勾选，点按钮时不能被连带选中 */}
       <div className="flex items-center gap-1 flex-shrink-0" onClick={(event) => event.stopPropagation()}>
         {!notFound && (
-          <button onClick={() => onOpenFolder(folder.path)} className="btn btn-ghost btn-icon" title="打开目录">
+          <button onClick={() => onOpenFolder(folder.path)} className="btn btn-ghost btn-icon" title={uiText("打开目录")}>
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
         )}
         {isCustom && !folder.is_junction && onRemove && (
-          <button onClick={() => onRemove(folder)} className="btn btn-ghost btn-icon" title="移除">
+          <button onClick={() => onRemove(folder)} className="btn btn-ghost btn-icon" title={uiText("移除")}>
             <X className="w-3.5 h-3.5" />
           </button>
         )}
 
         {notFound ? (
-          <span className="text-[11px] mr-2" style={{ color: 'var(--text-tertiary)' }}>不可用</span>
+          <span className="text-[11px] mr-2" style={{ color: 'var(--text-tertiary)' }}>{uiText("不可用")}</span>
         ) : folder.is_junction ? (
           <button
             onClick={() => onRestore(folder)}
@@ -318,12 +319,12 @@ function FolderRow({
           >
             {isRestoring ? <Loader2 className="w-3 h-3 animate-spin" /> : <Undo2 className="w-3 h-3" />}
             {/* 恢复过程展示后端百分比，让大目录恢复时不再只有 loading。 */}
-            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : '恢复'}
+            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : uiText("恢复")}
           </button>
         ) : (
           <button onClick={() => onMigrate(folder)} disabled={isMigrating} className="btn btn-primary btn-sm h-6 text-[11px]">
             {isMigrating ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
-            {isMigrating ? '迁移中' : '迁移'}
+            {isMigrating ? uiText("迁移中") : uiText("迁移")}
           </button>
         )}
       </div>
@@ -453,8 +454,8 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       // 在前端监听器就绪后启动大小扫描，避免竞态导致事件丢失
       await invoke('start_folder_size_scan', { folders: result, scanId: null });
     } catch (error) {
-      console.error('获取大文件夹列表失败:', error);
-      showToast('获取文件夹列表失败', 'error');
+      console.error(uiText("获取大文件夹列表失败:"), error);
+      showToast(uiText("获取文件夹列表失败"), 'error');
     } finally { setLoading(false); }
   }, [showToast]);
 
@@ -469,7 +470,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
 
     if (scanIds.size === 0) {
       storeApi.getState().setLargeFoldersAppDataLoaded(true);
-      showToast('没有检测到可扫描的应用数据目录', 'info');
+      showToast(uiText("没有检测到可扫描的应用数据目录"), 'info');
       return;
     }
 
@@ -478,7 +479,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       await invoke('start_app_data_size_scan', { folders: candidates, scanId: scanToken });
     } catch (error) {
       setAppDataScanning(false);
-      showToast(`加载应用数据失败：${error}`, 'error');
+      showToast(uiText("加载应用数据失败：{0}", error), 'error');
     }
   }
 
@@ -537,7 +538,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
 
   async function openFolder(path: string) {
     try { await invoke('open_folder', { path }); }
-    catch (error) { console.error('打开文件夹失败:', error); showToast('打开文件夹失败', 'error'); }
+    catch (error) { console.error(uiText("打开文件夹失败:"), error); showToast(uiText("打开文件夹失败"), 'error'); }
   }
 
   // 判断文件夹是否已迁移（Junction 状态）
@@ -589,12 +590,12 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         if (isSystem) {
           // 系统文件夹被占用时仅警告，允许强制继续
           const proceed = await confirm(
-            `以下系统进程正在使用 "${folder.display_name}"：\n${lockResult.processes.join(', ')}\n\n强制继续？`,
-            { title: '进程占用警告', kind: 'warning', okLabel: '强制继续', cancelLabel: '取消' }
+            uiText("以下系统进程正在使用 \"{0}\"：\n{1}\n\n强制继续？", folder.display_name, lockResult.processes.join(', ')),
+            { title: uiText("进程占用警告"), kind: 'warning', okLabel: uiText("强制继续"), cancelLabel: uiText("取消") }
           );
           if (!proceed) return;
         } else {
-          showToast(`请先关闭: ${lockResult.processes.join(', ')}`, 'error');
+          showToast(uiText("请先关闭: {0}", lockResult.processes.join(', ')), 'error');
           return;
         }
       }
@@ -641,17 +642,17 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       // 单个数据目录迁移也要处理后端控制协议，否则会把 TARGET_EXISTS_RETRY 直接展示给用户。
       if (!result.success && targetConflict) {
         const promptMsg = targetConflict.isRetry
-          ? `目标位置已存在同名目录：\n${targetConflict.existingPath}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？`
-          : `目标路径已存在同名目录：\n${targetConflict.existingPath}\n\n覆盖将删除该目录后重新迁移，是否继续？`;
+          ? uiText("目标位置已存在同名目录：\n{0}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath)
+          : uiText("目标路径已存在同名目录：\n{0}\n\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath);
         const overwrite = await confirm(promptMsg, {
-          title: '目标目录已存在',
+          title: uiText("目标目录已存在"),
           kind: 'warning',
-          okLabel: '覆盖并迁移',
-          cancelLabel: '取消',
+          okLabel: uiText("覆盖并迁移"),
+          cancelLabel: uiText("取消"),
         });
         if (!overwrite) {
           setMigrationStep('error');
-          setMigrationMessage('用户取消了迁移（目标路径已存在）');
+          setMigrationMessage(uiText("用户取消了迁移（目标路径已存在）"));
           return;
         }
 
@@ -668,7 +669,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         setMigrationStep('success');
         setMigrationProgress(100);
         setMigrationMessage(result.message);
-        showToast('迁移成功！', 'success');
+        showToast(uiText("迁移成功！"), 'success');
         await fetchFolders();
       } else {
         setMigrationStep('error');
@@ -678,9 +679,9 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       const errStr = String(error);
       setMigrationStep('error');
       setMigrationMessage(
-        errStr.includes('用户取消了迁移')
-          ? '迁移已被取消'
-          : `迁移过程中发生错误: ${error}`
+        errStr.includes(uiText("用户取消了迁移"))
+          ? uiText("迁移已被取消")
+          : uiText("迁移过程中发生错误: {0}", error)
       );
     }
   }
@@ -694,9 +695,9 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     }
     try {
       await invoke('cancel_migration');
-      showToast('正在取消迁移...', 'info');
+      showToast(uiText("正在取消迁移..."), 'info');
     } catch (error) {
-      console.error('取消迁移失败:', error);
+      console.error(uiText("取消迁移失败:"), error);
     }
   }
 
@@ -727,8 +728,8 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     }
 
     const confirmed = await confirm(
-      '确定要取消当前迁移吗？\n\n已复制的文件将被清理，操作不可撤销。',
-      { title: '取消迁移', kind: 'warning', okLabel: '取消迁移', cancelLabel: '继续迁移' }
+      uiText("确定要取消当前迁移吗？\n\n已复制的文件将被清理，操作不可撤销。"),
+      { title: uiText("取消迁移"), kind: 'warning', okLabel: uiText("取消迁移"), cancelLabel: uiText("继续迁移") }
     );
     if (!confirmed) return;
     try { await invoke('cancel_migration'); } catch { /* ignore */ }
@@ -747,7 +748,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     if (selectedFolders.length === 0) return;
 
     const defaultTarget = loadDataDefaultTarget();
-    const targetDir = await resolveDataMigrationTarget(defaultTarget, '批量迁移', setActiveTab, showTargetPicker);
+    const targetDir = await resolveDataMigrationTarget(defaultTarget, uiText("批量迁移"), setActiveTab, showTargetPicker);
     if (!targetDir) return;
 
     // 确认框要回答三个问题：搬多少、目标盘够不够、哪些会因为高风险被跳过
@@ -758,21 +759,21 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
 
     const confirmed = await confirm(
       buildBatchConfirmMessage({
-        noun: '个文件夹',
+        noun: uiText("个文件夹"),
         count: selectedFolders.length,
         targetDir,
         totalBytes,
         freeBytes,
         riskyCount,
         extraWarning: hasSystemFolder
-          ? '⚠ 选择中包含系统文件夹（桌面 / 文档 / 下载等），迁移前请确认相关程序已关闭。'
+          ? uiText("⚠ 选择中包含系统文件夹（桌面 / 文档 / 下载等），迁移前请确认相关程序已关闭。")
           : undefined,
       }),
       {
-        title: '确认批量迁移',
+        title: uiText("确认批量迁移"),
         kind: hasSystemFolder ? 'warning' : 'info',
-        okLabel: '开始迁移',
-        cancelLabel: '取消',
+        okLabel: uiText("开始迁移"),
+        cancelLabel: uiText("取消"),
       },
     );
     if (!confirmed) return;
@@ -786,7 +787,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     // 打开进度弹窗（复用 MigrationModal）
     setMigrationModalOpen(true);
     setMigrationStep('counting');
-    setMigrationMessage('准备开始批量迁移...');
+    setMigrationMessage(uiText("准备开始批量迁移..."));
     setMigrationProgress(0);
     setLockedProcesses([]);
 
@@ -804,7 +805,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       setMigratingFolder(folder);
       setMigrationStep('checking');
       setMigrationProgress(0);
-      setMigrationMessage(`正在处理 (${i + 1}/${selectedFolders.length})...`);
+      setMigrationMessage(uiText("正在处理 ({0}/{1})...", i + 1, selectedFolders.length));
 
       try {
         // BLOCKED 前端拦截
@@ -820,7 +821,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
           results.push({
             name: folder.display_name,
             status: 'skipped',
-            reason: `位于「${warningInfo.category}」(${warningInfo.label})，需单独迁移并确认风险`,
+            reason: uiText("位于「{0}」({1})，需单独迁移并确认风险", warningInfo.category, warningInfo.label),
           });
           continue;
         }
@@ -833,16 +834,16 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         });
 
         // 后端步骤 0.5 检测到进程占用 → 暂停批量等待用户介入
-        if (!result.success && result.message.includes('检测到以下程序正在运行')) {
+        if (!result.success && result.message.includes(uiText("检测到以下程序正在运行"))) {
           const lines = result.message.split('\n');
-          const processLine = lines.find(l => !l.includes('检测到以下程序') && l.trim().length > 0);
+          const processLine = lines.find(l => !l.includes(uiText("检测到以下程序")) && l.trim().length > 0);
           const processes = processLine
-            ? processLine.split('、').map(p => p.trim()).filter(Boolean)
-            : ['（未知进程）'];
+            ? processLine.split(uiText("、")).map(p => p.trim()).filter(Boolean)
+            : [uiText("（未知进程）")];
 
           setLockedProcesses(processes);
           setMigrationStep('checking');
-          setMigrationMessage(`${folder.display_name} 有进程占用，请处理后选择继续或跳过`);
+          setMigrationMessage(uiText("{0} 有进程占用，请处理后选择继续或跳过", folder.display_name));
 
           setBatchWaitingProcessLock(true);
           const shouldContinue = await new Promise<boolean>((resolve) => {
@@ -861,7 +862,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
           results.push({
             name: folder.display_name,
             status: 'skipped',
-            reason: '有程序占用该目录，已跳过',
+            reason: uiText("有程序占用该目录，已跳过"),
           });
           continue;
         }
@@ -870,17 +871,17 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         const targetConflict = parseTargetExistsConflict(result.message);
         if (!result.success && targetConflict) {
           if (batchCancelledRef.current) {
-            results.push({ name: folder.display_name, status: 'failed', reason: '批量已停止' });
+            results.push({ name: folder.display_name, status: 'failed', reason: uiText("批量已停止") });
             continue;
           }
           const promptMsg = targetConflict.isRetry
-            ? `${folder.display_name} 的目标位置已存在同名目录：\n${targetConflict.existingPath}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？`
-            : `${folder.display_name} 的目标路径已存在：\n${targetConflict.existingPath}\n\n是否覆盖？`;
+            ? uiText("{0} 的目标位置已存在同名目录：\n{1}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", folder.display_name, targetConflict.existingPath)
+            : uiText("{0} 的目标路径已存在：\n{1}\n\n是否覆盖？", folder.display_name, targetConflict.existingPath);
           const overwrite = await confirm(promptMsg, {
-            title: '目标目录已存在',
+            title: uiText("目标目录已存在"),
             kind: 'warning',
-            okLabel: '覆盖并迁移',
-            cancelLabel: '跳过',
+            okLabel: uiText("覆盖并迁移"),
+            cancelLabel: uiText("跳过"),
           });
           if (overwrite) {
             // 以 force_overwrite 重试
@@ -903,7 +904,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
             results.push({
               name: folder.display_name,
               status: 'skipped',
-              reason: '目标目录已存在，未覆盖',
+              reason: uiText("目标目录已存在，未覆盖"),
             });
           }
           continue;
@@ -925,7 +926,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
           name: folder.display_name,
           status: 'failed',
           // 用户主动取消不算异常，如实标注即可
-          reason: errStr.includes('用户取消了迁移') ? '迁移被取消' : errStr,
+          reason: errStr.includes(uiText("用户取消了迁移")) ? uiText("迁移被取消") : errStr,
         });
       }
     }
@@ -936,10 +937,10 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
 
     const successCount = results.filter((item) => item.status === 'success').length;
     if (results.length === 0) {
-      showToast('批量迁移已停止，没有开始任何项目', 'info');
+      showToast(uiText("批量迁移已停止，没有开始任何项目"), 'info');
     } else if (successCount === results.length) {
       // 全部成功时没必要再弹清单，一个 toast 就够
-      showToast(`批量迁移完成：${successCount} 个全部成功`, 'success');
+      showToast(uiText("批量迁移完成：{0} 个全部成功", successCount), 'success');
     } else {
       setBatchReport({ items: results, cancelled: batchCancelledRef.current });
       setBatchReportVisible(true);
@@ -968,7 +969,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       try {
         const lockResult = await invoke<ProcessLockResult>('check_process_locks', { sourcePath: folder.path });
         if (lockResult.is_locked) {
-          showToast(`请先关闭: ${lockResult.processes.join(', ')}`, 'error');
+          showToast(uiText("请先关闭: {0}", lockResult.processes.join(', ')), 'error');
           return;
         }
       } catch { /* non-critical */ }
@@ -994,7 +995,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         showToast(result.message, 'error');
       }
     } catch (error) {
-      showToast(`恢复失败: ${error}`, 'error');
+      showToast(uiText("恢复失败: {0}", error), 'error');
     } finally {
       if (unlisten) unlisten();
       setRestoreProgressMap(prev => {
@@ -1007,7 +1008,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
   }
 
   async function handleAddCustomFolder() {
-    const selectedPath = await open({ directory: true, title: '选择要监控的文件夹' });
+    const selectedPath = await open({ directory: true, title: uiText("选择要监控的文件夹") });
     if (!selectedPath) return;
     // 危险路径检测：拦截系统目录、浏览器安装目录、GPU 驱动目录
     const dangerMsg = checkBlocked(selectedPath as string);
@@ -1021,17 +1022,17 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     const covered = folders.find((f) => normalizePathForCompare(f.path) === target);
     if (covered) {
       if (covered.folder_type === 'Custom') {
-        showToast(`「${covered.display_name}」已经在列表里了`);
+        showToast(uiText("「{0}」已经在列表里了", covered.display_name));
         return;
       }
       // 存在同名不同路径的目录（如 AppData\Local\npm-cache 与 AppData\Roaming\npm-cache），
       // 只说「已被内置覆盖」会让用户以为要加的那个加不了；
       // 必须把内置条目叫什么、在哪个分组说清楚，用户才能确认被挡住的其实是另一个路径。
       const groupName = covered.folder_type === 'System'
-        ? '系统文件夹'
-        : appDataGroupTitle(covered.id) ?? '应用数据';
+        ? uiText("系统文件夹")
+        : appDataGroupTitle(covered.id) ?? uiText("应用数据");
       showToast(
-        `该目录已经在列表里了：内置条目「${covered.display_name}」（${groupName}分组），在那里迁移即可，无需重复添加`,
+        uiText("该目录已经在列表里了：内置条目「{0}」（{1}分组），在那里迁移即可，无需重复添加", covered.display_name, groupName),
         'info',
         6000,
       );
@@ -1039,17 +1040,17 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
     }
     try {
       await invoke('add_custom_folder', { path: selectedPath as string });
-      showToast('文件夹已添加', 'success');
+      showToast(uiText("文件夹已添加"), 'success');
       await fetchFolders();
-    } catch (error) { showToast(`添加失败: ${error}`, 'error'); }
+    } catch (error) { showToast(uiText("添加失败: {0}", error), 'error'); }
   }
 
   async function handleRemoveCustomFolder(folder: LargeFolder) {
     try {
       await invoke('remove_custom_folder', { id: folder.id });
-      showToast(`已移除 "${folder.display_name}"`, 'success');
+      showToast(uiText("已移除 \"{0}\"", folder.display_name), 'success');
       await fetchFolders();
-    } catch (error) { showToast(`移除失败: ${error}`, 'error'); }
+    } catch (error) { showToast(uiText("移除失败: {0}", error), 'error'); }
   }
 
   const systemFolders = folders.filter(f => f.folder_type === 'System');
@@ -1067,11 +1068,11 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
           style={{ paddingBottom: '12px', borderBottom: '1px solid var(--border-color-row)' }}>
           <div className="flex items-center gap-4 text-[12px]">
             <span style={{ color: 'var(--text-secondary)' }}>
-              可释放 <strong style={{ color: 'var(--text-primary)' }}>{loading ? '...' : formatSize(totalReclaimable)}</strong>
+              {uiText("可释放")} <strong style={{ color: 'var(--text-primary)' }}>{loading ? '...' : formatSize(totalReclaimable)}</strong>
             </span>
             {migratedCount > 0 && (
               <span style={{ color: 'var(--text-secondary)' }}>
-                已迁移 <strong style={{ color: 'var(--color-success)' }}>{migratedCount}</strong> 个
+                {uiText("已迁移")} <strong style={{ color: 'var(--color-success)' }}>{migratedCount}</strong> {uiText("个")}
               </span>
             )}
             {/* 批量操作 */}
@@ -1080,7 +1081,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
               className="text-[11px] cursor-pointer"
               style={{ color: 'var(--color-primary)', background: 'none', border: 'none' }}
             >
-              {selectedKeys.size > 0 ? '取消全选' : '全选未迁移'}
+              {selectedKeys.size > 0 ? uiText("取消全选") : uiText("全选未迁移")}
             </button>
             {batchMigrating ? (
               <button
@@ -1088,7 +1089,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
                 className="btn btn-sm h-7 text-[11px]"
                 style={{ background: 'var(--color-danger)', color: 'var(--text-inverse)', borderColor: 'var(--color-danger)' }}
               >
-                停止 ({batchProgress.current}/{batchProgress.total})
+                {uiText("停止 (")}{batchProgress.current}/{batchProgress.total})
               </button>
             ) : selectedKeys.size > 0 ? (
               <button
@@ -1096,18 +1097,18 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
                 className="btn btn-primary btn-sm h-7 text-[11px]"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
-                批量迁移 ({selectedKeys.size})
+                {uiText("批量迁移 (")}{selectedKeys.size})
               </button>
             ) : null}
           </div>
           <div className="flex items-center gap-2">
             <button onClick={handleAddCustomFolder} className="btn h-7 text-[12px]">
               <Plus className="w-3.5 h-3.5" />
-              添加文件夹
+              {uiText("添加文件夹")}
             </button>
             <button onClick={handleRefresh} disabled={refreshing} className="btn h-7 text-[12px]">
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              刷新
+              {uiText("刷新")}
             </button>
           </div>
         </div>
@@ -1127,15 +1128,15 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
                 ))}
               </div>
             ) : folders.length === 0 ? (
-              <EmptyState icon={<FolderOpen />} title="未检测到可迁移的文件夹" description="系统扫描未发现可管理的数据目录" />
+              <EmptyState icon={<FolderOpen />} title={uiText("未检测到可迁移的文件夹")} description={uiText("系统扫描未发现可管理的数据目录")} />
             ) : (
               <div className="flex flex-col gap-4">
                 {systemFolders.length > 0 && (
                   <section>
                     <div className="flex items-center gap-2 mb-1.5 px-2">
-                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>系统文件夹</span>
+                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>{uiText("系统文件夹")}</span>
                       <span className="badge" style={{ color: 'var(--color-warning)', background: 'var(--color-warning-light)' }}>
-                        <AlertTriangle className="w-3 h-3" />谨慎操作
+                        <AlertTriangle className="w-3 h-3" />{uiText("谨慎操作")}
                       </span>
                     </div>
                     {systemFolders.map(f => (
@@ -1154,30 +1155,30 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
                           这里把规则说明白，避免用户以为「装了却不见了」 */}
                       <span
                         className="text-[12px] font-semibold"
-                        title="只列出本机确实存在的目录：没安装的应用、或数据不在已知位置的应用不会显示；想迁移其它位置可以添加到「自定义文件夹」"
+                        title={uiText("只列出本机确实存在的目录：没安装的应用、或数据不在已知位置的应用不会显示；想迁移其它位置可以添加到「自定义文件夹」")}
                         style={{ color: 'var(--text-primary)' }}
                       >
-                        应用数据
+                        {uiText("应用数据")}
                       </span>
                       <div className="flex items-center gap-2">
                         {!appDataLoaded && !appDataScanning && (
                           <span className="text-[10px]" style={{ color: 'var(--text-tertiary)' }}>
-                            只列出本机存在的目录 · 默认不扫描体积
+                            {uiText("只列出本机存在的目录 · 默认不扫描体积")}
                           </span>
                         )}
                         {appDataScanning && (
                           <span className="text-[10px]" style={{ color: 'var(--color-primary)' }}>
-                            正在后台加载应用数据...
+                            {uiText("正在后台加载应用数据...")}
                           </span>
                         )}
                         <button
                           onClick={handleLoadAppData}
                           disabled={appDataScanning}
                           className="btn h-6 text-[11px]"
-                          title="扫描应用数据目录大小，机械硬盘可能需要较长时间"
+                          title={uiText("扫描应用数据目录大小，机械硬盘可能需要较长时间")}
                         >
                           {appDataScanning && <Loader2 className="w-3 h-3 animate-spin" />}
-                          {appDataLoaded ? '重新加载' : '加载应用数据'}
+                          {appDataLoaded ? uiText("重新加载") : uiText("加载应用数据")}
                         </button>
                       </div>
                     </div>
@@ -1196,7 +1197,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
                 {customFolders.length > 0 && (
                   <section>
                     <div className="px-2 mb-1.5">
-                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>自定义文件夹</span>
+                      <span className="text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>{uiText("自定义文件夹")}</span>
                     </div>
                     {customFolders.map(f => (
                       <FolderRow key={f.id} folder={f} onMigrate={handleMigrate} onRestore={handleRestore}
@@ -1231,7 +1232,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       {pickerDialog && (
         <TargetPickerDialog
           isOpen={pickerDialog.isOpen}
-          title="迁移目录"
+          title={uiText("迁移目录")}
           defaultPath={pickerDialog.defaultPath}
           itemName={pickerDialog.itemName}
           onUseDefault={() => pickerDialog.resolve('default')}
@@ -1246,13 +1247,13 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
         step={migrationStep}
         appName={
           batchMigrating && batchProgress.total > 0
-            ? `批量迁移 (${batchProgress.current}/${batchProgress.total}) — ${migratingFolder?.display_name || ''}`
+            ? uiText("批量迁移 ({0}/{1}) — {2}", batchProgress.current, batchProgress.total, migratingFolder?.display_name || '')
             : migratingFolder?.display_name || ''
         }
         message={migrationMessage}
         lockedProcesses={lockedProcesses}
         progress={migrationProgress}
-        title="数据迁移"
+        title={uiText("数据迁移")}
         onCancel={
           batchMigrating
             ? (batchWaitingProcessLock
@@ -1276,7 +1277,7 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       <BatchMigrationReport
         isOpen={batchReportVisible}
         onClose={() => setBatchReportVisible(false)}
-        title="数据迁移"
+        title={uiText("数据迁移")}
         items={batchReport.items}
         cancelled={batchReport.cancelled}
       />

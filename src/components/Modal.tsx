@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 通用弹窗组件 — 全项目弹窗的统一外壳
 //
 // 负责遮罩（含点击关闭策略）、面板（圆角/底色/描边/阴影）、进出场动画、
@@ -138,7 +139,7 @@ export default function Modal({
             <button
               onClick={handleClose}
               className="btn btn-ghost btn-icon w-7 h-7"
-              aria-label="关闭"
+              aria-label={uiText("关闭")}
             >
               <X className="w-4 h-4" />
             </button>

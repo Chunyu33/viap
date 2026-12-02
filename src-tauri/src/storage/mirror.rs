@@ -127,7 +127,8 @@ pub fn mirror_migrated_apps(apps: &[MigratedAppEntry]) {
 pub fn open_mirror_dir() -> Result<(), String> {
     let dir = mirror_dir();
     if let Err(error) = fs::create_dir_all(&dir) {
-        return Err(format!("无法创建备份目录 {}: {}", dir.display(), error));
+        return Err(crate::localized_format!("无法创建备份目录 {}: {}",
+            "Could not create backup folder {}: {}", dir.display(), error));
     }
 
     #[cfg(target_os = "windows")]
@@ -146,7 +147,8 @@ pub fn open_mirror_dir() -> Result<(), String> {
     command
         .spawn()
         .map(|_| ())
-        .map_err(|error| format!("打开备份目录失败: {}", error))
+        .map_err(|error| crate::localized_format!("打开备份目录失败: {}",
+            "Could not open backup folder: {}", error))
 }
 
 /// 手动备份入口：不受自动备份开关影响
@@ -161,7 +163,8 @@ pub fn backup_now() -> Result<MirrorBackupInfo, String> {
 
     let info = collect_mirror_info();
     if !info.exists {
-        return Err(format!("备份写入失败，请检查 {} 是否可写", info.path));
+        return Err(crate::localized_format!("备份写入失败，请检查 {} 是否可写",
+            "Could not write backup. Check write access to {}.", info.path));
     }
     Ok(info)
 }
@@ -326,8 +329,8 @@ pub fn import_mirror_backup() -> Result<MirrorImportResult, String> {
     }
 
     if !found_any {
-        return Err(format!(
-            "未找到镜像备份文件，请确认 {} 是否存在",
+        return Err(crate::localized_format!("未找到镜像备份文件，请确认 {} 是否存在",
+                "Backup files not found. Check whether {} exists.",
             mirror_dir().display()
         ));
     }

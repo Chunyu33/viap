@@ -189,12 +189,13 @@ fn run_powershell(script: &str) -> Result<String, String> {
         ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|error| format!("调用 PowerShell 失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("调用 PowerShell 失败: {}",
+            "Could not start PowerShell: {}", error))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            "PowerShell 执行失败".to_string()
+            crate::i18n::text("PowerShell 执行失败", "PowerShell command failed").to_string()
         } else {
             stderr
         });

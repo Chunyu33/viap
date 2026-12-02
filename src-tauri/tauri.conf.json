@@ -44,7 +44,9 @@
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",
-        "languages": ["English", "SimpChinese"]
+        "languages": ["English", "SimpChinese"],
+        "displayLanguageSelector": true,
+        "installerHooks": "installer/language.nsh"
       }
     }
   },

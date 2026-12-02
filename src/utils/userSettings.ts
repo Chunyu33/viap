@@ -7,6 +7,7 @@ import { normalizeFontSizePx } from './fontSize';
 export type UserThemeMode = 'light' | 'dark' | 'system';
 
 export interface UserSettings {
+  language: 'en' | 'zh-CN' | null;
   defaultAppTargetPath: string;
   defaultDataTargetPath: string;
   useRecycleBin: boolean;
@@ -30,6 +31,7 @@ export const SETTINGS_KEY = 'viap_settings';
 export const THEME_STORAGE_KEY = 'viap-theme';
 
 export const DEFAULT_USER_SETTINGS: UserSettings = {
+  language: null,
   defaultAppTargetPath: '',
   defaultDataTargetPath: '',
   useRecycleBin: true,
@@ -59,6 +61,7 @@ function migrateLegacySettings(raw: Record<string, unknown>): Record<string, unk
 
 export function normalizeUserSettings(input: Partial<UserSettings>): UserSettings {
   return {
+    language: input.language === 'en' || input.language === 'zh-CN' ? input.language : null,
     defaultAppTargetPath: stringOrDefault(input.defaultAppTargetPath, DEFAULT_USER_SETTINGS.defaultAppTargetPath),
     defaultDataTargetPath: stringOrDefault(input.defaultDataTargetPath, DEFAULT_USER_SETTINGS.defaultDataTargetPath),
     useRecycleBin: input.useRecycleBin !== false,

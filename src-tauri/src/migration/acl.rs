@@ -34,7 +34,8 @@ const REPAIR_MARKER_FILE: &str = "acl_repair_app_v1.done";
 /// 重复调用是幂等的：相同 ACE 已存在时 icacls 不会重复添加。
 pub(crate) fn ensure_app_container_access(dir: &Path) -> Result<(), String> {
     if !dir.is_dir() {
-        return Err(format!("目标目录不存在: {}", dir.display()));
+        return Err(crate::localized_format!("目标目录不存在: {}",
+            "Destination folder does not exist: {}", dir.display()));
     }
 
     let dir_text = dir.to_string_lossy().to_string();
@@ -44,7 +45,8 @@ pub(crate) fn ensure_app_container_access(dir: &Path) -> Result<(), String> {
         .args([dir_text.as_str(), "/grant", grant_rule.as_str(), "/C", "/Q"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-        .map_err(|e| format!("调用 icacls 失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("调用 icacls 失败: {}",
+            "Could not run icacls: {}", e))?;
 
     if output.status.success() {
         return Ok(());
@@ -55,9 +57,11 @@ pub(crate) fn ensure_app_container_access(dir: &Path) -> Result<(), String> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let detail = stderr.trim();
     Err(if detail.is_empty() {
-        format!("icacls 退出码 {}", output.status)
+        crate::localized_format!("icacls 退出码 {}",
+            "icacls exited with code {}", output.status)
     } else {
-        format!("icacls 退出码 {}: {}", output.status, detail)
+        crate::localized_format!("icacls 退出码 {}: {}",
+            "icacls exited with code {}: {}", output.status, detail)
     })
 }
 

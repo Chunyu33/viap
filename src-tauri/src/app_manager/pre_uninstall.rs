@@ -37,5 +37,6 @@ pub async fn get_pre_uninstall_info(
         }
     })
     .await
-    .map_err(|error| format!("获取卸载前信息失败: {}", error))
+    .map_err(|error| crate::localized_format!("获取卸载前信息失败: {}",
+        "Could not read pre-uninstall information: {}", error))
 }

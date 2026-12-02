@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 迁移目标选择弹窗
 // 替代原生 confirm：区分「使用默认」「自定义目录」和「X 取消」三个操作
 
@@ -30,7 +31,7 @@ export default function TargetPickerDialog({
         className="rounded-lg p-3 mb-4 text-center"
         style={{ background: 'var(--color-primary-light)' }}
       >
-        <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>默认迁移目录</p>
+        <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{uiText("默认迁移目录")}</p>
         <p className="text-xs font-medium font-mono mt-0.5" style={{ color: 'var(--text-primary)' }}>
           {defaultPath}
         </p>
@@ -44,14 +45,14 @@ export default function TargetPickerDialog({
           style={{ background: 'var(--color-primary)', color: 'var(--text-inverse)', borderColor: 'var(--color-primary)' }}
         >
           <FolderCheck className="w-4 h-4" />
-          使用默认位置
+          {uiText("使用默认位置")}
         </button>
         <button
           onClick={onUseCustom}
           className="btn h-9 text-[12px] w-full flex items-center justify-center gap-2"
         >
           <FolderSearch className="w-4 h-4" />
-          自定义目录
+          {uiText("自定义目录")}
         </button>
       </div>
     </Modal>

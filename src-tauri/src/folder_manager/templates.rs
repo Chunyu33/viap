@@ -7,6 +7,74 @@ use crate::models::AppDataTemplate;
 use crate::storage::data_dir::ensure_data_dir;
 use crate::utils;
 
+/// Localize only the built-in name for this ID. User-assigned names and paths are data.
+pub(super) fn display_name(template: &AppDataTemplate) -> &str {
+    match (template.id.as_str(), template.display_name.as_str()) {
+        ("wechat", "微信" | "WeChat") => crate::i18n::text("微信", "WeChat"),
+        ("wxwork", "企业微信" | "WeCom") => crate::i18n::text("企业微信", "WeCom"),
+        ("dingtalk", "钉钉" | "DingTalk") => crate::i18n::text("钉钉", "DingTalk"),
+        ("feishu", "飞书" | "Feishu") => crate::i18n::text("飞书", "Feishu"),
+        ("telegram", "Telegram 数据" | "Telegram data") => crate::i18n::text("Telegram 数据", "Telegram data"),
+        ("chrome_cache", "Chrome 缓存" | "Chrome cache") => crate::i18n::text("Chrome 缓存", "Chrome cache"),
+        ("edge_cache", "Edge 缓存" | "Edge cache") => crate::i18n::text("Edge 缓存", "Edge cache"),
+        ("vscode_extensions", "VS Code 扩展" | "VS Code extensions") => crate::i18n::text("VS Code 扩展", "VS Code extensions"),
+        ("vscode_user_data", "VS Code 用户数据" | "VS Code user data") => crate::i18n::text("VS Code 用户数据", "VS Code user data"),
+        ("cursor_appdata", "Cursor 用户数据" | "Cursor user data") => crate::i18n::text("Cursor 用户数据", "Cursor user data"),
+        ("cursor_extensions", "Cursor 扩展" | "Cursor extensions") => crate::i18n::text("Cursor 扩展", "Cursor extensions"),
+        ("npm_global", "npm 全局包" | "npm global packages") => crate::i18n::text("npm 全局包", "npm global packages"),
+        ("npm_cache", "npm 缓存" | "npm cache") => crate::i18n::text("npm 缓存", "npm cache"),
+        ("yarn_cache", "Yarn 缓存" | "Yarn cache") => crate::i18n::text("Yarn 缓存", "Yarn cache"),
+        ("gradle_cache", "Gradle 缓存" | "Gradle cache") => crate::i18n::text("Gradle 缓存", "Gradle cache"),
+        ("maven_repository", "Maven 本地仓库" | "Maven local repository") => crate::i18n::text("Maven 本地仓库", "Maven local repository"),
+        ("cargo_home", "Cargo 包缓存" | "Cargo package cache") => crate::i18n::text("Cargo 包缓存", "Cargo package cache"),
+        ("rustup_home", "Rustup 工具链" | "Rustup toolchains") => crate::i18n::text("Rustup 工具链", "Rustup toolchains"),
+        ("pip_cache", "pip 缓存" | "pip cache") => crate::i18n::text("pip 缓存", "pip cache"),
+        ("uv_cache", "uv 缓存" | "uv cache") => crate::i18n::text("uv 缓存", "uv cache"),
+        ("nuget_packages", "NuGet 包缓存" | "NuGet package cache") => crate::i18n::text("NuGet 包缓存", "NuGet package cache"),
+        ("docker_data", "Docker 配置" | "Docker configuration") => crate::i18n::text("Docker 配置", "Docker configuration"),
+        ("dotnet_data", ".NET 用户数据" | ".NET user data") => crate::i18n::text(".NET 用户数据", ".NET user data"),
+        ("claude_code", "Claude Code 数据" | "Claude Code data") => crate::i18n::text("Claude Code 数据", "Claude Code data"),
+        ("codex_data", "Codex 数据" | "Codex data") => crate::i18n::text("Codex 数据", "Codex data"),
+        ("devin_data", "Devin 数据" | "Devin data") => crate::i18n::text("Devin 数据", "Devin data"),
+        ("ollama_data", "Ollama 数据" | "Ollama data") => crate::i18n::text("Ollama 数据", "Ollama data"),
+        ("comfyui_data", "ComfyUI 数据" | "ComfyUI data") => crate::i18n::text("ComfyUI 数据", "ComfyUI data"),
+        ("gemini_data", "Gemini CLI 数据" | "Gemini CLI data") => crate::i18n::text("Gemini CLI 数据", "Gemini CLI data"),
+        ("workbuddy_data", "WorkBuddy 数据" | "WorkBuddy data") => crate::i18n::text("WorkBuddy 数据", "WorkBuddy data"),
+        ("dsh_data", "DeepSeek Harness 数据" | "DeepSeek Harness data") => crate::i18n::text("DeepSeek Harness 数据", "DeepSeek Harness data"),
+        ("dsh_desktop_app", "DeepSeek Harness 应用数据" | "DeepSeek Harness app data") => crate::i18n::text("DeepSeek Harness 应用数据", "DeepSeek Harness app data"),
+        ("kimi_code", "Kimi Code 数据" | "Kimi Code data") => crate::i18n::text("Kimi Code 数据", "Kimi Code data"),
+        ("kimi_code_app", "Kimi Code 应用数据" | "Kimi Code app data") => crate::i18n::text("Kimi Code 应用数据", "Kimi Code app data"),
+        ("kimi_desktop", "Kimi 桌面版数据" | "Kimi Desktop data") => crate::i18n::text("Kimi 桌面版数据", "Kimi Desktop data"),
+        ("kimi_work", "Kimi Work 数据" | "Kimi Work data") => crate::i18n::text("Kimi Work 数据", "Kimi Work data"),
+        ("opencode_data", "opencode 数据" | "opencode data") => crate::i18n::text("opencode 数据", "opencode data"),
+        ("openai_desktop", "ChatGPT / Codex 桌面版" | "ChatGPT / Codex Desktop") => crate::i18n::text("ChatGPT / Codex 桌面版", "ChatGPT / Codex Desktop"),
+        ("yuanbao_data", "腾讯元宝数据" | "Tencent Yuanbao data") => crate::i18n::text("腾讯元宝数据", "Tencent Yuanbao data"),
+        ("zcode_data", "ZCode 数据" | "ZCode data") => crate::i18n::text("ZCode 数据", "ZCode data"),
+        ("trae_cn_data", "Trae CN 数据" | "Trae CN data") => crate::i18n::text("Trae CN 数据", "Trae CN data"),
+        ("trae_data", "Trae 数据" | "Trae data") => crate::i18n::text("Trae 数据", "Trae data"),
+        ("cherry_studio", "Cherry Studio 数据" | "Cherry Studio data") => crate::i18n::text("Cherry Studio 数据", "Cherry Studio data"),
+        ("chatbox_data", "Chatbox 数据" | "Chatbox data") => crate::i18n::text("Chatbox 数据", "Chatbox data"),
+        ("jan_data", "Jan 数据" | "Jan data") => crate::i18n::text("Jan 数据", "Jan data"),
+        ("anythingllm_data", "AnythingLLM 数据" | "AnythingLLM data") => crate::i18n::text("AnythingLLM 数据", "AnythingLLM data"),
+        ("dify_data", "Dify 数据" | "Dify data") => crate::i18n::text("Dify 数据", "Dify data"),
+        ("codebuddy_local", "CodeBuddy 数据" | "CodeBuddy data") => crate::i18n::text("CodeBuddy 数据", "CodeBuddy data"),
+        ("codeium_local", "Codeium / Windsurf 数据" | "Codeium / Windsurf data") => crate::i18n::text("Codeium / Windsurf 数据", "Codeium / Windsurf data"),
+        ("continue_local", "Continue 数据" | "Continue data") => crate::i18n::text("Continue 数据", "Continue data"),
+        ("kimi_webbridge", "Kimi 浏览器桥接数据" | "Kimi browser bridge data") => crate::i18n::text("Kimi 浏览器桥接数据", "Kimi browser bridge data"),
+        ("devin_shared", "Devin 共享数据" | "Devin shared data") => crate::i18n::text("Devin 共享数据", "Devin shared data"),
+        ("agent_browser_cache", "AI 浏览器内核缓存" | "AI browser engine cache") => crate::i18n::text("AI 浏览器内核缓存", "AI browser engine cache"),
+        ("lmstudio_models", "LM Studio 模型" | "LM Studio models") => crate::i18n::text("LM Studio 模型", "LM Studio models"),
+        ("lmstudio_cache", "LM Studio 缓存" | "LM Studio cache") => crate::i18n::text("LM Studio 缓存", "LM Studio cache"),
+        ("hf_cache", "Hugging Face 模型缓存" | "Hugging Face model cache") => crate::i18n::text("Hugging Face 模型缓存", "Hugging Face model cache"),
+        ("modelscope_cache", "ModelScope 模型缓存" | "ModelScope model cache") => crate::i18n::text("ModelScope 模型缓存", "ModelScope model cache"),
+        ("adobe_appdata", "Adobe 用户数据" | "Adobe user data") => crate::i18n::text("Adobe 用户数据", "Adobe user data"),
+        ("adobe_localdata", "Adobe 本地数据" | "Adobe local data") => crate::i18n::text("Adobe 本地数据", "Adobe local data"),
+        ("jianying_appdata", "剪映用户数据" | "Jianying user data") => crate::i18n::text("剪映用户数据", "Jianying user data"),
+        ("jianying_localdata", "剪映本地数据" | "Jianying local data") => crate::i18n::text("剪映本地数据", "Jianying local data"),
+        _ => &template.display_name,
+    }
+}
+
 /// 默认内置模板列表。
 pub fn default_app_data_templates() -> Vec<AppDataTemplate> {
     vec![
@@ -168,7 +236,9 @@ fn deprecated_app_data_template_ids() -> &'static [&'static str] {
 pub fn save_app_data_templates(templates: Vec<AppDataTemplate>) -> Result<(), String> {
     let path = utils::app_data_templates_path(&ensure_data_dir());
     let json = serde_json::to_string_pretty(&templates)
-        .map_err(|error| format!("序列化模板失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("序列化模板失败: {}",
+            "Could not serialize templates: {}", error))?;
     std::fs::write(&path, json)
-        .map_err(|error| format!("写入模板文件失败: {}", error))
+        .map_err(|error| crate::localized_format!("写入模板文件失败: {}",
+            "Could not write template file: {}", error))
 }

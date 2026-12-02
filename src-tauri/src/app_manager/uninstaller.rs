@@ -682,7 +682,8 @@ pub fn kill_app_processes(
             };
             let process_name = process.name().to_string_lossy().to_string();
             if !is_related_process(process.exe(), &process_name, location.as_deref(), &name) {
-                failed.push(format!("{}（已跳过：不再属于该应用）", process_name));
+                failed.push(crate::localized_format!("{}（已跳过：不再属于该应用）",
+                    "{} (skipped because it no longer belongs to this app)", process_name));
                 continue;
             }
             if process.kill() {
@@ -720,7 +721,7 @@ pub fn preview_uninstall(input: UninstallInput) -> Result<UninstallPreview, Stri
     #[cfg(not(windows))]
     {
         let _ = input;
-        Ok(UninstallPreview { commands: vec!["仅支持 Windows".to_string()] })
+        Ok(UninstallPreview { commands: vec![crate::i18n::text("仅支持 Windows", "Windows only").to_string()] })
     }
 }
 
@@ -733,7 +734,7 @@ pub fn force_remove_application(input: UninstallInput) -> Result<UninstallResult
         let app_name = input
             .app_id
             .as_deref()
-            .unwrap_or("未知应用")
+            .unwrap_or(crate::i18n::text("未知应用", "Unknown app"))
             .to_string();
         let use_recycle = input.use_recycle_bin.unwrap_or(true);
 
@@ -752,7 +753,8 @@ pub fn force_remove_application(input: UninstallInput) -> Result<UninstallResult
             &app_name,
             "force_remove",
             if application_removed { "success" } else { "partial" },
-            &format!("强制删除完成，文件已删除:{}, 注册表已清理:{}", deleted_files, deleted_registry),
+            &crate::localized_format!("强制删除完成，文件已删除:{}, 注册表已清理:{}",
+                "Force removal complete. Files removed: {}, registry cleaned: {}", deleted_files, deleted_registry),
             Some(if use_recycle { "recycle_bin" } else { "permanent" }),
         );
 
@@ -764,25 +766,26 @@ pub fn force_remove_application(input: UninstallInput) -> Result<UninstallResult
         }
 
         let parts: Vec<&str> = vec![
-            if deleted_files { Some("文件已删除") } else { None },
-            if deleted_registry { Some("注册表已清理") } else { None },
+            if deleted_files { Some(crate::i18n::text("文件已删除", "Files removed")) } else { None },
+            if deleted_registry { Some(crate::i18n::text("注册表已清理", "Registry cleaned")) } else { None },
         ]
         .into_iter()
         .flatten()
         .collect();
 
-        let method_label = if use_recycle { "（已移入回收站）" } else { "" };
+        let method_label = if use_recycle { crate::i18n::text("（已移入回收站）", " (moved to Recycle Bin)") } else { "" };
         // 释放量与"重启后自动删除"都直接写进消息：用户最关心的就是这两点
         let freed_label = if freed_bytes > 0 {
-            format!("，已释放 {}", crate::migration::format_bytes(freed_bytes))
+            crate::localized_format!("，已释放 {}",
+                ", {} freed", crate::migration::format_bytes(freed_bytes))
         } else {
             String::new()
         };
         let reboot_label = if scheduled_for_reboot.is_empty() {
             String::new()
         } else {
-            format!(
-                "\n其中 {} 项正被占用，已安排在下次重启时自动删除。",
+            crate::localized_format!("\n其中 {} 项正被占用，已安排在下次重启时自动删除。",
+                    "\n{} locked items are scheduled for deletion at the next restart.",
                 scheduled_for_reboot.len()
             )
         };
@@ -790,15 +793,15 @@ pub fn force_remove_application(input: UninstallInput) -> Result<UninstallResult
         Ok(UninstallResult {
             success: true,
             application_removed,
-            message: format!(
-                "强制删除完成：{}{}{}。{}{}",
+            message: crate::localized_format!("强制删除完成：{}{}{}。{}{}",
+                    "Force removal complete: {}{}{}. {}{}",
                 parts.join("，"),
                 freed_label,
                 method_label,
                 if application_removed {
-                    "建议运行残留扫描彻底清理。"
+                    crate::i18n::text("建议运行残留扫描彻底清理。", "Run a leftover scan to check for additional items.")
                 } else {
-                    "安装目录仍保留未选项目，请继续处理剩余内容。"
+                    crate::i18n::text("安装目录仍保留未选项目，请继续处理剩余内容。", "Unselected items remain in the installation folder.")
                 },
                 reboot_label,
             ),
@@ -815,7 +818,7 @@ pub fn force_remove_application(input: UninstallInput) -> Result<UninstallResult
         Ok(UninstallResult {
             success: false,
             application_removed: false,
-            message: "强制删除仅支持 Windows".to_string(),
+            message: crate::i18n::text("强制删除仅支持 Windows", "Force removal is available only on Windows").to_string(),
             command: None,
             leftovers: Vec::new(),
         })
@@ -830,20 +833,23 @@ pub fn preview_force_remove(input: UninstallInput) -> Result<Vec<LeftoverItem>, 
         let install_location = input
             .install_location
             .as_ref()
-            .ok_or("缺少安装路径参数")?;
+            .ok_or(crate::i18n::text("缺少安装路径参数", "Installation path is missing"))?;
         let dir = Path::new(install_location);
         if !dir.exists() || !dir.is_dir() {
-            return Err(format!("安装目录不存在: {}", install_location));
+            return Err(crate::localized_format!("安装目录不存在: {}",
+                "Installation folder does not exist: {}", install_location));
         }
 
         let mut items: Vec<LeftoverItem> = Vec::new();
         // 读取失败不能伪装成空目录，否则前端可能跳过预览直接删除整个安装目录。
         let entries = std::fs::read_dir(dir)
-            .map_err(|e| format!("无法读取安装目录 {}: {}", install_location, e))?;
+            .map_err(|e| crate::localized_format!("无法读取安装目录 {}: {}",
+                "Could not read installation folder {}: {}", install_location, e))?;
         // 仅展示顶级内容（文件 + 子目录），子目录标注体积。
         for entry in entries {
             let entry = entry
-                .map_err(|e| format!("读取安装目录项目失败: {}", e))?;
+                .map_err(|e| crate::localized_format!("读取安装目录项目失败: {}",
+                    "Could not read an installation folder entry: {}", e))?;
             let path = entry.path();
             let item_type = if path.is_dir() { "Folder" } else { "File" };
             let size_mb = if path.is_dir() {
@@ -1021,7 +1027,7 @@ fn execute_force_remove(
     }
 
     if !deleted_files && !deleted_registry {
-        return Err("未找到可清理的文件或注册表项。应用可能已被完全卸载。".to_string());
+        return Err(crate::i18n::text("未找到可清理的文件或注册表项。应用可能已被完全卸载。", "No files or registry entries found to clean up. The app may already be completely removed.").to_string());
     }
 
     // 安排重启删除的项统一记一次，供下次启动核对是否真的删掉了
@@ -1048,13 +1054,14 @@ fn validate_deletion_target(
 ) -> Result<(), String> {
     // 第 0 层：必须存在
     if !target.exists() {
-        return Err(format!("目标路径不存在: {}", target.display()));
+        return Err(crate::localized_format!("目标路径不存在: {}",
+            "Destination path does not exist: {}", target.display()));
     }
 
     // 第 1 层：黑名单（系统目录 / 通用父目录）
     if is_blacklisted_path(target) {
-        return Err(format!(
-            "拒绝删除系统/受保护目录: {}。该目录在黑名单中。",
+        return Err(crate::localized_format!("拒绝删除系统/受保护目录: {}。该目录在黑名单中。",
+                "Refusing to delete protected system folder: {}",
             target.display()
         ));
     }
@@ -1063,8 +1070,8 @@ fn validate_deletion_target(
     // 至少需要 3 级深度（例如 C:\Users\xxx\AppName），防止误删 C:\Users\xxx\AppData
     let depth = target.components().count();
     if depth < 3 {
-        return Err(format!(
-            "拒绝删除顶层/浅层目录 (深度={}): {}。至少需要 3 级路径深度。",
+        return Err(crate::localized_format!("拒绝删除顶层/浅层目录 (深度={}): {}。至少需要 3 级路径深度。",
+                "Refusing to delete a top-level folder (depth {}): {}. The path must be at least three levels deep.",
             depth,
             target.display()
         ));
@@ -1101,8 +1108,8 @@ fn validate_deletion_target(
         }
 
         // 都不匹配 → 拒绝
-        return Err(format!(
-            "安全校验未通过：目录名 '{}' 与应用名 '{}' 无匹配关系，拒绝删除以防误删无关应用。",
+        return Err(crate::localized_format!("安全校验未通过：目录名 '{}' 与应用名 '{}' 无匹配关系，拒绝删除以防误删无关应用。",
+                "Folder name '{}' does not match app name '{}'. Deletion stopped to protect unrelated apps.",
             dir_name, app_id
         ));
     }
@@ -1189,7 +1196,7 @@ fn resolve_force_delete_targets(
     };
 
     if selected_paths.is_empty() {
-        return Err("未选择需要删除的安装目录项目".to_string());
+        return Err(crate::i18n::text("未选择需要删除的安装目录项目", "No installation folder items selected for deletion").to_string());
     }
 
     let root = normalize_windows_path(&install_path.to_string_lossy())
@@ -1201,14 +1208,16 @@ fn resolve_force_delete_targets(
         let path = PathBuf::from(sanitize_search_text(raw_path));
         let parent = path
             .parent()
-            .ok_or_else(|| format!("删除目标缺少父目录: {}", raw_path))?;
+            .ok_or_else(|| crate::localized_format!("删除目标缺少父目录: {}",
+                "Deletion target has no parent folder: {}", raw_path))?;
         let normalized_parent = normalize_windows_path(&parent.to_string_lossy())
             .trim_end_matches('\\')
             .to_string();
 
         // 只接受安装目录的直接子项，阻止前端参数被篡改后越界删除。
         if normalized_parent != root || is_blacklisted_path(&path) {
-            return Err(format!("删除目标不在安装目录内: {}", raw_path));
+            return Err(crate::localized_format!("删除目标不在安装目录内: {}",
+                "Deletion target is outside the installation folder: {}", raw_path));
         }
 
         if path.exists()
@@ -1230,7 +1239,8 @@ fn delete_path_with_policy(path: &Path, use_recycle_bin: bool) -> Result<DeleteO
         // 默认使用回收站，保留用户撤销误删的机会；永久删除由设置显式控制。
         trash::delete(path)
             .map(|_| DeleteOutcome::Deleted)
-            .map_err(|e| format!("移入回收站失败: {}。已拒绝直接删除以确保安全。", e))
+            .map_err(|e| crate::localized_format!("移入回收站失败: {}。已拒绝直接删除以确保安全。",
+                "Could not move item to the Recycle Bin: {}. The item was kept.", e))
     } else {
         force_delete_path(path)
     }
@@ -1262,7 +1272,7 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
         let app_name = input
             .app_id
             .as_deref()
-            .unwrap_or("未知应用")
+            .unwrap_or(crate::i18n::text("未知应用", "Unknown app"))
             .to_string();
         let uninstall_cmds = resolve_uninstall_commands(&input)?;
         eprintln!("[viap][uninstall] 候选卸载命令数量: {}", uninstall_cmds.len());
@@ -1294,7 +1304,8 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
                         &app_name,
                         "uninstall",
                         "success",
-                        &format!("卸载命令已执行: {}", uninstall_cmd),
+                        &crate::localized_format!("卸载命令已执行: {}",
+                            "Uninstall command executed: {}", uninstall_cmd),
                         None,
                     );
 
@@ -1306,7 +1317,7 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
                     return Ok(UninstallResult {
                         success: true,
                         application_removed: true,
-                        message: "卸载流程已完成。请在前端手动确认后再触发残留扫描。".to_string(),
+                        message: crate::i18n::text("卸载流程已完成。请在前端手动确认后再触发残留扫描。", "Uninstaller finished. Confirm in Viap to start scanning for leftovers.").to_string(),
                         command: Some(uninstall_cmd),
                         leftovers: Vec::new(),
                         freed_bytes: 0,
@@ -1320,8 +1331,8 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
         }
 
         if let Some(cmd) = executed_cmd {
-            let message = format!(
-                "卸载命令已执行，但仍检测到应用存在：可能卸载程序还在后台运行，或未在卸载向导中确认完成：{}",
+            let message = crate::localized_format!("卸载命令已执行，但仍检测到应用存在：可能卸载程序还在后台运行，或未在卸载向导中确认完成：{}",
+                    "App is still installed. The uninstaller may still be running or its wizard may need confirmation: {}",
                 cmd
             );
             // 失败命令也写入操作日志，便于用户下次反馈时定位具体卸载器行为。
@@ -1336,7 +1347,8 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
         }
 
         if !command_errors.is_empty() {
-            let message = format!("卸载命令执行失败：{}", command_errors.join(" | "));
+            let message = crate::localized_format!("卸载命令执行失败：{}",
+                "Uninstall command failed: {}", command_errors.join(" | "));
             crate::storage::operation_log::add_operation_log(
                 &app_name,
                 "uninstall",
@@ -1347,7 +1359,7 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
             return Err(message);
         }
 
-        let message = "未找到可执行的卸载命令".to_string();
+        let message = crate::i18n::text("未找到可执行的卸载命令", "No executable uninstall command found").to_string();
         crate::storage::operation_log::add_operation_log(
             &app_name,
             "uninstall",
@@ -1364,7 +1376,7 @@ pub async fn uninstall_application(input: UninstallInput) -> Result<UninstallRes
         Ok(UninstallResult {
             success: false,
             application_removed: false,
-            message: "卸载功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("卸载功能仅支持 Windows 系统", "Uninstall is available only on Windows").to_string(),
             command: None,
             leftovers: Vec::new(),
             freed_bytes: 0,
@@ -1414,7 +1426,7 @@ pub fn execute_cleanup(
         if items.is_empty() {
             return Ok(CleanupResult {
                 success: true,
-                message: "没有需要清理的项目".to_string(),
+                message: crate::i18n::text("没有需要清理的项目", "No items to clean up").to_string(),
                 cleaned_count: 0,
                 failed_items: Vec::new(),
                 freed_bytes: 0,
@@ -1476,32 +1488,35 @@ pub fn execute_cleanup(
 
         let success = failed_items.is_empty();
         let freed_label = if freed_bytes > 0 {
-            format!("，释放 {}", crate::migration::format_bytes(freed_bytes))
+            crate::localized_format!("，释放 {}",
+                ", {} freed", crate::migration::format_bytes(freed_bytes))
         } else {
             String::new()
         };
         let reboot_label = if scheduled_for_reboot.is_empty() {
             String::new()
         } else {
-            format!("；{} 项被占用，将在重启后自动删除", scheduled_for_reboot.len())
+            crate::localized_format!("；{} 项被占用，将在重启后自动删除",
+                ". {} locked items will be deleted after restart", scheduled_for_reboot.len())
         };
         let message = if success {
-            format!("清理完成，共删除 {} 项{}{}", cleaned_count, freed_label, reboot_label)
+            crate::localized_format!("清理完成，共删除 {} 项{}{}",
+                "Cleanup complete. Removed {} items{}{}", cleaned_count, freed_label, reboot_label)
         } else if cleaned_count == 0 {
-            format!(
-                "所有 {} 项清理均失败（可能需管理员权限），请以管理员身份运行后重试",
+            crate::localized_format!("所有 {} 项清理均失败（可能需管理员权限），请以管理员身份运行后重试",
+                    "All {} items failed to clean up. Try running as administrator.",
                 failed_items.len()
             )
         } else {
-            format!(
-                "清理部分完成：成功 {} 项，失败 {} 项（失败项可能需管理员权限）",
+            crate::localized_format!("清理部分完成：成功 {} 项，失败 {} 项（失败项可能需管理员权限）",
+                    "Cleanup partially completed. Removed {} items. {} failed and may require administrator privileges.",
                 cleaned_count,
                 failed_items.len()
             )
         };
 
         crate::storage::operation_log::add_operation_log(
-            app_name.as_deref().unwrap_or("未知应用"),
+            app_name.as_deref().unwrap_or(crate::i18n::text("未知应用", "Unknown app")),
             "cleanup",
             if success { "success" } else { "partial_failure" },
             &message,
@@ -1510,7 +1525,7 @@ pub fn execute_cleanup(
 
         crate::storage::reboot_cleanup::record_pending_many(
             &scheduled_for_reboot,
-            app_name.as_deref().unwrap_or("未知应用"),
+            app_name.as_deref().unwrap_or(crate::i18n::text("未知应用", "Unknown app")),
         );
 
         Ok(CleanupResult {
@@ -1528,7 +1543,7 @@ pub fn execute_cleanup(
         let _ = (items, app_name, publisher);
         Ok(CleanupResult {
             success: false,
-            message: "清理功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("清理功能仅支持 Windows 系统", "Cleanup is available only on Windows").to_string(),
             cleaned_count: 0,
             failed_items: Vec::new(),
             freed_bytes: 0,
@@ -1588,7 +1603,8 @@ fn resolve_uninstall_commands(input: &UninstallInput) -> Result<Vec<String>, Str
         if let Some(command) = resolve_store_uninstall_command(input) {
             return Ok(vec![command]);
         }
-        let msg = format!("未找到应用 '{}' 的卸载命令", app_id);
+        let msg = crate::localized_format!("未找到应用 '{}' 的卸载命令",
+            "No uninstall command found for '{}'", app_id);
         return Err(msg);
     }
 
@@ -1597,9 +1613,9 @@ fn resolve_uninstall_commands(input: &UninstallInput) -> Result<Vec<String>, Str
     }
 
     if tried_registry_path {
-        Err("未在注册表中找到可用的卸载命令，且未提供应用名称用于搜索。".to_string())
+        Err(crate::i18n::text("未在注册表中找到可用的卸载命令，且未提供应用名称用于搜索。", "No usable uninstall command in the registry and no app name supplied for the search.").to_string())
     } else {
-        Err("参数无效：请提供 app_id 或 registry_path".to_string())
+        Err(crate::i18n::text("参数无效：请提供 app_id 或 registry_path", "Invalid parameters. Provide app_id or registry_path.").to_string())
     }
 }
 
@@ -1635,15 +1651,17 @@ fn start_uninstall_process(uninstall_cmd: &str) -> Result<(), String> {
     let expanded_command = expand_windows_environment_variables(uninstall_cmd);
     let cmd = expanded_command.trim();
     if cmd.is_empty() {
-        return Err("卸载命令为空".to_string());
+        return Err(crate::i18n::text("卸载命令为空", "Empty uninstall command").to_string());
     }
 
     // 解析命令为程序路径 + 参数
     let (program, args) = parse_program_and_args(cmd)
-        .ok_or_else(|| format!("无法解析卸载命令: {}", cmd))?;
+        .ok_or_else(|| crate::localized_format!("无法解析卸载命令: {}",
+            "Could not parse uninstall command: {}", cmd))?;
 
     if is_definitely_invalid_program(&program) {
-        return Err(format!("卸载命令无效，程序路径非法: {}", program));
+        return Err(crate::localized_format!("卸载命令无效，程序路径非法: {}",
+            "Invalid program path in uninstall command: {}", program));
     }
 
     // 对本地路径检查可执行文件是否存在（msiexec 等系统命令除外）
@@ -1653,7 +1671,8 @@ fn start_uninstall_process(uninstall_cmd: &str) -> Result<(), String> {
         && !program.eq_ignore_ascii_case("msiexec.exe")
     {
         if !Path::new(&program).exists() {
-            return Err(format!("卸载程序不存在: {}", program));
+            return Err(crate::localized_format!("卸载程序不存在: {}",
+                "Uninstaller does not exist: {}", program));
         }
     }
 
@@ -1739,18 +1758,21 @@ fn spawn_elevated_and_wait(program: &str, args: &[String], working_dir: Option<&
 
     let mut child = command
         .spawn()
-        .map_err(|e| format!("启动提权卸载失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("启动提权卸载失败: {}",
+            "Could not start elevated uninstaller: {}", e))?;
 
     let status = child
         .wait()
-        .map_err(|e| format!("等待提权卸载结束失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("等待提权卸载结束失败: {}",
+            "Could not wait for elevated uninstaller: {}", e))?;
 
     if !status.success() {
         let code = status.code().unwrap_or(-1);
         if is_successful_uninstall_exit_code(code) {
             eprintln!("[viap][uninstall] 提权卸载返回可接受退出码: {}", code);
         } else {
-            return Err(format!("提权执行卸载失败，退出码: {}", code));
+            return Err(crate::localized_format!("提权执行卸载失败，退出码: {}",
+                "Elevated uninstall failed with exit code {}", code));
         }
     }
 
@@ -1778,12 +1800,14 @@ fn spawn_and_wait(program: &str, args: &[String], working_dir: Option<&Path>) ->
 
     let mut child = command
         .spawn()
-        .map_err(|e| format!("启动卸载程序失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("启动卸载程序失败: {}",
+            "Could not start uninstaller: {}", e))?;
 
     // 关键变更：等待子进程结束，确保后续残留扫描在卸载完成后执行
     let status = child
         .wait()
-        .map_err(|e| format!("等待卸载程序结束失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("等待卸载程序结束失败: {}",
+            "Could not wait for uninstaller: {}", e))?;
 
     if !status.success() {
         let exit_code = status.code().unwrap_or(-1);
@@ -1799,7 +1823,8 @@ fn spawn_and_wait(program: &str, args: &[String], working_dir: Option<&Path>) ->
             eprintln!("[viap][uninstall] 卸载返回可接受退出码: {}", exit_code);
             return Ok(());
         }
-        return Err(format!("卸载程序执行失败，退出码: {}", exit_code));
+        return Err(crate::localized_format!("卸载程序执行失败，退出码: {}",
+            "Uninstaller failed with exit code {}", exit_code));
     }
 
     Ok(())
@@ -2627,8 +2652,8 @@ fn force_delete_path(path: &Path) -> Result<DeleteOutcome, String> {
             if crate::migration::schedule_remove_on_reboot(path) {
                 return Ok(DeleteOutcome::ScheduledOnReboot);
             }
-            return Err(format!(
-                "删除失败：{}；权限回退后仍失败：{}",
+            return Err(crate::localized_format!("删除失败：{}；权限回退后仍失败：{}",
+                    "Deletion failed: {}. Permission fallback also failed: {}",
                 err, final_err
             ));
         }

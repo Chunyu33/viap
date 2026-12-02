@@ -1,3 +1,4 @@
+import { uiText, uiLocale } from '../i18n';
 // 应用列表组件 — 桌面工具风格
 // 表格化行布局，紧凑信息密度，弱化操作按钮视觉
 
@@ -90,7 +91,7 @@ function AppIconFallback({ app, iconsLoading }: { app: InstalledApp; iconsLoadin
     <div
       className="w-7 h-7 rounded flex items-center justify-center flex-shrink-0 text-[11px] font-semibold text-white"
       style={{ background: `hsl(${hue}, 55%, 55%)` }}
-      title="未能提取应用图标，显示首字母占位"
+      title={uiText("未能提取应用图标，显示首字母占位")}
     >
       {initial}
     </div>
@@ -212,7 +213,7 @@ const AppRow = memo(function AppRow({
           {isMigrated && (
             <span className="badge badge-success flex-shrink-0">
               <Link2 className="w-2.5 h-2.5" />
-              已迁移
+              {uiText("已迁移")}
             </span>
           )}
         </div>
@@ -221,7 +222,7 @@ const AppRow = memo(function AppRow({
           style={{ color: 'var(--text-tertiary)' }}
           title={app.install_location}
         >
-          {app.install_location || '位置未知（登记信息与实际文件对不上）'}
+          {app.install_location || uiText("位置未知（登记信息与实际文件对不上）")}
         </span>
       </div>
 
@@ -244,7 +245,7 @@ const AppRow = memo(function AppRow({
           onClick={() => onOpenFolder(app)}
           disabled={operationsLocked || !app.install_location}
           className="btn btn-ghost btn-icon"
-          title={app.install_location ? '打开目录' : '未识别到安装目录'}
+          title={app.install_location ? uiText("打开目录") : uiText("未识别到安装目录")}
         >
           <FolderOpen className="w-3.5 h-3.5" />
         </button>
@@ -262,7 +263,7 @@ const AppRow = memo(function AppRow({
             } : undefined}
           >
             {/* 恢复过程由后端推送百分比，按钮内直接展示，避免只显示 loading。 */}
-            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : '还原'}
+            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : uiText("还原")}
           </button>
         ) : (
           <button
@@ -270,10 +271,10 @@ const AppRow = memo(function AppRow({
             disabled={operationsLocked || isViap || !app.install_location}
             className="btn btn-primary btn-sm h-6 text-[11px]"
             title={isViap
-              ? 'Viap 是当前运行的应用，不可迁移自身'
-              : app.install_location ? undefined : '未识别到安装目录，无法迁移'}
+              ? uiText("Viap 是当前运行的应用，不可迁移自身")
+              : app.install_location ? undefined : uiText("未识别到安装目录，无法迁移")}
           >
-            迁移
+            {uiText("迁移")}
           </button>
         )}
 
@@ -281,9 +282,9 @@ const AppRow = memo(function AppRow({
           onClick={() => onUninstall(app)}
           disabled={operationsLocked || isUninstalling || isViap}
           className="btn btn-link btn-link-danger h-6 min-w-9 px-1.5 justify-center text-[11px]"
-          title={isViap ? 'Viap 是当前运行的应用，不可卸载自身' : undefined}
+          title={isViap ? uiText("Viap 是当前运行的应用，不可卸载自身") : undefined}
         >
-          {isUninstalling ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : '卸载'}
+          {isUninstalling ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : uiText("卸载")}
         </button>
       </div>
     </div>
@@ -438,7 +439,7 @@ export default function AppList({
     sorted.sort((a, b) => {
       let cmp: number;
       if (sortKey === 'name') {
-        cmp = a.display_name.localeCompare(b.display_name, 'zh-CN');
+        cmp = a.display_name.localeCompare(b.display_name, uiLocale());
       } else {
         const keyA = a.registry_path || a.install_location;
         const keyB = b.registry_path || b.install_location;
@@ -463,9 +464,9 @@ export default function AppList({
   }, [filteredApps, sizeMap]);
 
   const migrationOptions: { value: MigrationFilter; label: string }[] = [
-    { value: 'all', label: '全部' },
-    { value: 'migrated', label: '已迁移' },
-    { value: 'not_migrated', label: '未迁移' },
+    { value: 'all', label: uiText("全部") },
+    { value: 'migrated', label: uiText("已迁移") },
+    { value: 'not_migrated', label: uiText("未迁移") },
   ];
 
   const selectableCount = useMemo(
@@ -474,13 +475,13 @@ export default function AppList({
   );
 
   const driveOptions: { value: DriveFilter; label: string }[] = [
-    { value: 'all', label: '全部盘' },
-    { value: 'c', label: 'C 盘' },
-    { value: 'other', label: `其他盘${otherDrives.length > 0 ? ` (${otherDrives.join('/')})` : ''}` },
+    { value: 'all', label: uiText("全部盘") },
+    { value: 'c', label: uiText("C 盘") },
+    { value: 'other', label: uiText("其他盘{0}", otherDrives.length > 0 ? ` (${otherDrives.join('/')})` : '') },
   ];
 
   if (loading) {
-    const loadingHint = '正在扫描应用...';
+    const loadingHint = uiText("正在扫描应用...");
     return (
       <div className="flex-1 flex flex-col glass-surface">
         <div
@@ -497,7 +498,7 @@ export default function AppList({
 
   if (apps.length === 0) {
     return (
-      <EmptyState icon={<Package />} title="未找到可迁移的应用" description="系统扫描未发现已安装的应用" />
+      <EmptyState icon={<Package />} title={uiText("未找到可迁移的应用")} description={uiText("系统扫描未发现已安装的应用")} />
     );
   }
 
@@ -519,7 +520,7 @@ export default function AppList({
           />
           <input
             type="text"
-            placeholder="搜索应用..."
+            placeholder={uiText("搜索应用...")}
             value={inputQuery}
             onChange={(e) => setInputQuery(e.target.value)}
             disabled={operationsLocked}
@@ -575,7 +576,7 @@ export default function AppList({
               background: 'var(--bg-control)',
               borderColor: 'var(--border-color-control)',
             }}
-            title={showBlockedApps ? '隐藏不可迁移的系统应用' : '显示所有应用（含不可迁移项）'}
+            title={showBlockedApps ? uiText("隐藏不可迁移的系统应用") : uiText("显示所有应用（含不可迁移项）")}
             onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-row-hover)'; }}
             onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-control)'; }}
           >
@@ -592,7 +593,7 @@ export default function AppList({
                 background: 'var(--bg-control)',
                 borderColor: 'var(--border-color-control)',
               }}
-              title="刷新应用列表"
+              title={uiText("刷新应用列表")}
               disabled={operationsLocked || refreshing}
               onMouseEnter={(e) => { if (!refreshing) (e.currentTarget as HTMLElement).style.background = 'var(--bg-row-hover)'; }}
               onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.background = 'var(--bg-control)'; }}
@@ -606,8 +607,8 @@ export default function AppList({
           <div className="flex items-center gap-2 ml-auto">
             <button onClick={onSelectAll} disabled={operationsLocked} className="text-[11px] btn-link">
               {selectableCount > 0 && selectedKeys && selectedKeys.size === selectableCount
-                ? '取消全选'
-                : '全选未迁移'}
+                ? uiText("取消全选")
+                : uiText("全选未迁移")}
             </button>
             {batchMigrating ? (
               <button
@@ -616,8 +617,8 @@ export default function AppList({
                 style={{ background: 'var(--color-danger)', color: 'var(--text-inverse)', borderColor: 'var(--color-danger)' }}
               >
                 {batchProgress
-                  ? `停止 (${batchProgress.current}/${batchProgress.total})`
-                  : '停止'}
+                  ? uiText("停止 ({0}/{1})", batchProgress.current, batchProgress.total)
+                  : uiText("停止")}
               </button>
             ) : (
               <button
@@ -629,7 +630,7 @@ export default function AppList({
                 }}
               >
                 <ArrowRightLeft className="w-3 h-3" />
-                批量迁移 ({selectedKeys?.size ?? 0})
+                {uiText("批量迁移 (")}{selectedKeys?.size ?? 0})
               </button>
             )}
           </div>
@@ -656,7 +657,7 @@ export default function AppList({
             disabled={operationsLocked}
             style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', font: 'inherit' }}
           >
-            名称
+            {uiText("名称")}
             {sortKey === 'name' ? (
               sortOrder === 'asc'
                 ? <ArrowUp className="h-3 w-3" style={{ color: 'var(--color-primary)' }} />
@@ -671,7 +672,7 @@ export default function AppList({
             disabled={operationsLocked}
             style={{ background: 'none', border: 'none', padding: 0, color: 'inherit', font: 'inherit' }}
           >
-            大小
+            {uiText("大小")}
             {sortKey === 'size' ? (
               sortOrder === 'asc'
                 ? <ArrowUp className="h-3 w-3" style={{ color: 'var(--color-primary)' }} />
@@ -681,7 +682,7 @@ export default function AppList({
             )}
           </button>
           {/* 与行内操作列保持一致：最小宽度，让字号调大时表头与行同步变宽 */}
-          <span className="flex-shrink-0" style={{ minWidth: '150px', textAlign: 'right' }}>操作</span>
+          <span className="flex-shrink-0" style={{ minWidth: '150px', textAlign: 'right' }}>{uiText("操作")}</span>
         </div>
 
         {/* 扫描/刷新进度提示：仅在进行中显示，不遮挡已加载的应用 */}
@@ -692,13 +693,13 @@ export default function AppList({
           >
             <LoaderCircle className="h-3 w-3 animate-spin flex-shrink-0" />
             <span>
-              {refreshing && '正在刷新应用列表...'}
-              {!refreshing && scanPhase === 'snapshot' && `已读取上次快照，正在校验应用列表...`}
-              {!refreshing && scanPhase === 'tier1' && `正在扫描快捷方式...`}
-              {!refreshing && scanPhase === 'tier2' && `正在扫描文件系统...`}
-              {!refreshing && scanPhase === 'tier3' && `正在加载图标...`}
-              {!refreshing && scanPhase === 'icons' && `正在加载图标...`}
-              {!refreshing && scanPhase === 'sizes' && `正在计算目录大小...`}
+              {refreshing && uiText("正在刷新应用列表...")}
+              {!refreshing && scanPhase === 'snapshot' && uiText("已读取上次快照，正在校验应用列表...")}
+              {!refreshing && scanPhase === 'tier1' && uiText("正在扫描快捷方式...")}
+              {!refreshing && scanPhase === 'tier2' && uiText("正在扫描文件系统...")}
+              {!refreshing && scanPhase === 'tier3' && uiText("正在加载图标...")}
+              {!refreshing && scanPhase === 'icons' && uiText("正在加载图标...")}
+              {!refreshing && scanPhase === 'sizes' && uiText("正在计算目录大小...")}
             </span>
           </div>
         )}
@@ -739,7 +740,7 @@ export default function AppList({
             </div>
           ) : (
             <div className='flex justify-center items-center w-full h-full'>
-              <EmptyState icon={<Search />} title="未找到匹配的应用" description="尝试调整筛选条件或搜索关键词" />
+              <EmptyState icon={<Search />} title={uiText("未找到匹配的应用")} description={uiText("尝试调整筛选条件或搜索关键词")} />
             </div>
           )}
         </div>
@@ -757,14 +758,14 @@ export default function AppList({
             <span className="mr-1 font-bold" style={{ color: 'var(--text-primary)' }}>
               {filteredApps.length}
             </span>
-            个应用
+            {uiText("个应用")}
           </span>
           <span style={{ color: 'var(--border-color-strong)' }}>·</span>
           {sizesLoading ? (
             <span className="inline-block w-3 h-3 border border-[var(--color-primary)] border-t-transparent rounded-full animate-spin" />
           ) : (
             <>
-              <span>总占用</span>
+              <span>{uiText("总占用")}</span>
               <span className="tabular-nums font-bold" style={{ color: 'var(--text-primary)' }}>
                 {formatSize(filteredTotalSize)}
               </span>

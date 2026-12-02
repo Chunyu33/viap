@@ -35,16 +35,17 @@ pub(crate) fn restore_directory_with_progress(
 
     let original_parent = original_path
         .parent()
-        .ok_or("无法获取原路径的父目录")?;
+        .ok_or(crate::i18n::text("无法获取原路径的父目录", "Could not determine the parent of the original path"))?;
     crate::utils::check_disk_space_for_restore(original_parent, total_size)?;
 
-    emit_progress(app_handle, task_id, 9.0, "linking", "正在移除原目录链接...", 0, total_size);
+    emit_progress(app_handle, task_id, 9.0, "linking", crate::i18n::text("正在移除原目录链接...", "Removing the directory link..."), 0, total_size);
     if crate::utils::is_junction(original_path) {
         fs::remove_dir(original_path)
-            .map_err(|e| format!("删除目录链接失败: {}", e))?;
+            .map_err(|e| crate::localized_format!("删除目录链接失败: {}",
+                "Could not remove directory link: {}", e))?;
     } else if original_path.exists() {
-        return Err(format!(
-            "原路径 {} 已存在且不是目录链接，拒绝恢复以保护数据。",
+        return Err(crate::localized_format!("原路径 {} 已存在且不是目录链接，拒绝恢复以保护数据。",
+                "Original path {} already exists as an ordinary folder. Restore stopped to protect its contents.",
             original_path.display()
         ));
     }
@@ -54,8 +55,8 @@ pub(crate) fn restore_directory_with_progress(
     // rollback_restore_link 在原路径缺失时会重建指向目标盘的链接，数据立即可用。
     if let Err(e) = fs::create_dir_all(original_path) {
         let rollback = rollback_restore_link(original_path, target_path);
-        return Err(format!(
-            "创建原路径目录失败 {}: {}\n{}",
+        return Err(crate::localized_format!("创建原路径目录失败 {}: {}\n{}",
+                "Could not create the original folder {}: {}\n{}",
             original_path.display(),
             e,
             rollback
@@ -64,16 +65,17 @@ pub(crate) fn restore_directory_with_progress(
 
     if let Err(e) = copy_dir(restore_plan, &cancel_flag, &reporter) {
         let rollback = rollback_restore_link(original_path, target_path);
-        return Err(format!("恢复复制失败：{}\n{}", e, rollback));
+        return Err(crate::localized_format!("恢复复制失败：{}\n{}",
+            "Could not copy files during restore: {}\n{}", e, rollback));
     }
 
-    emit_progress(app_handle, task_id, 90.0, "verifying", "正在校验恢复完整性...", total_size, total_size);
+    emit_progress(app_handle, task_id, 90.0, "verifying", crate::i18n::text("正在校验恢复完整性...", "Verifying restored files..."), total_size, total_size);
     let restored_size = crate::utils::get_dir_size_safe(original_path);
     let tolerance = (total_size as f64 * 0.01) as u64 + 1024 * 1024;
     if (restored_size as i64 - total_size as i64).abs() > tolerance as i64 {
         let rollback = rollback_restore_link(original_path, target_path);
-        return Err(format!(
-            "恢复完整性校验失败：预期 {}，实际 {}。\n{}",
+        return Err(crate::localized_format!("恢复完整性校验失败：预期 {}，实际 {}。\n{}",
+                "Restored files failed verification. Expected {}, found {}.\n{}",
             format_bytes(total_size),
             format_bytes(restored_size),
             rollback
@@ -89,11 +91,12 @@ pub(crate) fn restore_directory_with_progress(
         }
     }
 
-    emit_progress(app_handle, task_id, 96.0, "linking", "正在清理目标副本...", restored_size, total_size);
+    emit_progress(app_handle, task_id, 96.0, "linking", crate::i18n::text("正在清理目标副本...", "Cleaning up the destination copy..."), restored_size, total_size);
     let cleanup_warning = if target_path.exists() {
         remove_directory_robust(target_path)
             .err()
-            .map(|e| format!("恢复已完成，但目标副本清理失败：{}", e))
+            .map(|e| crate::localized_format!("恢复已完成，但目标副本清理失败：{}",
+                "Restore finished, but the destination copy could not be removed: {}", e))
     } else {
         None
     };
@@ -104,6 +107,6 @@ pub(crate) fn restore_directory_with_progress(
         cleanup_leftover_backups(parent);
     }
 
-    emit_progress(app_handle, task_id, 100.0, "done", "恢复完成", restored_size, total_size);
+    emit_progress(app_handle, task_id, 100.0, "done", crate::i18n::text("恢复完成", "Restore complete"), restored_size, total_size);
     Ok(RestoreDirectoryResult { restored_size, cleanup_warning })
 }

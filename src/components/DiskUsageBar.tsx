@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 全局磁盘状态胶囊组件
 // 以状态胶囊 + Popover 的方式展示磁盘信息
 
@@ -83,7 +84,7 @@ const DiskRow = ({ disk }: { disk: DiskUsage }) => {
           color: 'var(--text-secondary)',
           whiteSpace: 'nowrap',
         }}
-        title={`可用/总计 ${capacityText}`}
+        title={uiText("可用/总计 {0}", capacityText)}
       >
         {capacityText}
       </div>
@@ -148,8 +149,8 @@ export default function DiskUsageBar({ disks, loading, refreshing = false, onRef
   }, [disks]);
 
   const summaryText = useMemo(() => {
-    if (loading) return '加载中';
-    if (!primaryDisk) return '无数据';
+    if (loading) return uiText("加载中");
+    if (!primaryDisk) return uiText("无数据");
     const name = getDisplayName(primaryDisk.mount_point);
     return `${name}: ${primaryDisk.usage_percent.toFixed(0)}%`;
   }, [loading, primaryDisk]);
@@ -190,7 +191,7 @@ export default function DiskUsageBar({ disks, loading, refreshing = false, onRef
           fontWeight: 600,
           transition: 'background 0.15s ease, border-color 0.15s ease',
         } as CSSProperties}
-        title="查看磁盘状态"
+        title={uiText("查看磁盘状态")}
       >
         <PieChart style={{ width: '13px', height: '13px', color: 'var(--color-primary)' }} />
         <span>{summaryText}</span>
@@ -214,14 +215,14 @@ export default function DiskUsageBar({ disks, loading, refreshing = false, onRef
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>磁盘状态</span>
+            <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-primary)' }}>{uiText("磁盘状态")}</span>
             <div className="flex items-center gap-2">
-              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{disks?.length ?? 0} 个磁盘</span>
+              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{disks?.length ?? 0} {uiText("个磁盘")}</span>
               <button
                 onClick={(e) => { e.stopPropagation(); onRefresh?.(); }}
                 disabled={!onRefresh || refreshing}
                 className="btn btn-ghost btn-icon w-6 h-6"
-                title="刷新磁盘状态"
+                title={uiText("刷新磁盘状态")}
               >
                 <RefreshCw style={{ width: '12px', height: '12px' }} className={refreshing ? 'animate-spin' : ''} />
               </button>
@@ -242,7 +243,7 @@ export default function DiskUsageBar({ disks, loading, refreshing = false, onRef
                   textAlign: 'center',
                 }}
               >
-                无法获取磁盘信息
+                {uiText("无法获取磁盘信息")}
               </div>
             )}
             {!loading && disks && disks.map((disk) => (

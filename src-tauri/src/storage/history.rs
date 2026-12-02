@@ -64,15 +64,19 @@ fn save_history_inner(storage: &HistoryStorage, update_mirror: bool) -> Result<(
     let backup_path = path.with_extension("json.bak");
 
     let json = serde_json::to_string_pretty(storage)
-        .map_err(|e| format!("序列化历史记录失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("序列化历史记录失败: {}",
+            "Could not serialize history: {}", e))?;
 
     // 1. 写入临时文件并刷盘
     let mut file = fs::File::create(&temp_path)
-        .map_err(|e| format!("创建临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("创建临时文件失败: {}",
+            "Could not create temporary file: {}", e))?;
     file.write_all(json.as_bytes())
-        .map_err(|e| format!("写入临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("写入临时文件失败: {}",
+            "Could not write temporary file: {}", e))?;
     file.sync_all()
-        .map_err(|e| format!("同步临时文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("同步临时文件失败: {}",
+            "Could not sync temporary file: {}", e))?;
 
     // 2. 备份旧文件（失败不阻塞）
     if path.exists() {
@@ -81,7 +85,8 @@ fn save_history_inner(storage: &HistoryStorage, update_mirror: bool) -> Result<(
 
     // 3. 原子替换
     fs::rename(&temp_path, &path)
-        .map_err(|e| format!("重命名历史文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("重命名历史文件失败: {}",
+            "Could not rename history file: {}", e))?;
 
     // 4. 镜像兜底：数据目录被误删时仍能从镜像恢复迁移记录（失败不阻塞主流程）
     if update_mirror {
@@ -96,17 +101,20 @@ fn save_history_inner(storage: &HistoryStorage, update_mirror: bool) -> Result<(
 /// 这里禁止跟随 Junction，避免把目标目录误当成普通空目录并扩大清理范围。
 pub(crate) fn is_empty_directory(path: &Path) -> Result<bool, String> {
     let metadata = fs::symlink_metadata(path)
-        .map_err(|e| format!("读取目录状态失败 {}: {}", path.display(), e))?;
+        .map_err(|e| crate::localized_format!("读取目录状态失败 {}: {}",
+            "Could not read folder status for {}: {}", path.display(), e))?;
     if !metadata.file_type().is_dir() || utils::is_junction(path) {
         return Ok(false);
     }
 
     let mut entries = fs::read_dir(path)
-        .map_err(|e| format!("读取目录内容失败 {}: {}", path.display(), e))?;
+        .map_err(|e| crate::localized_format!("读取目录内容失败 {}: {}",
+            "Could not read contents of {}: {}", path.display(), e))?;
     match entries.next() {
         None => Ok(true),
         Some(Ok(_)) => Ok(false),
-        Some(Err(e)) => Err(format!("读取目录条目失败 {}: {}", path.display(), e)),
+        Some(Err(e)) => Err(crate::localized_format!("读取目录条目失败 {}: {}",
+            "Could not read folder entry in {}: {}", path.display(), e)),
     }
 }
 
@@ -140,7 +148,8 @@ pub(crate) fn mark_record_without_recoverable_data(
     }
     if target_path.exists() {
         fs::remove_dir(target_path)
-            .map_err(|e| format!("删除空目标目录失败 {}: {}", target_path.display(), e))?;
+            .map_err(|e| crate::localized_format!("删除空目标目录失败 {}: {}",
+                "Could not remove empty destination folder {}: {}", target_path.display(), e))?;
     }
 
     storage.records[record_index].status = "ghost_cleaned".to_string();
@@ -151,8 +160,8 @@ pub(crate) fn mark_record_without_recoverable_data(
 
     Ok(Some(MigrationResult {
         success: false,
-        message: format!(
-            "RECORD_CLEANED_NO_DATA:{}\n\n{}\n\n未创建原安装目录，迁移记录已更新为已清理。",
+        message: crate::localized_format!("RECORD_CLEANED_NO_DATA:{}\n\n{}\n\n未创建原安装目录，迁移记录已更新为已清理。",
+                "RECORD_CLEANED_NO_DATA:{}\n\n{}\n\nThe original installation folder was not created. The migration record was marked as cleaned up.",
             record.app_name, reason
         ),
         new_path: None,
@@ -297,7 +306,8 @@ fn update_record_size(id: &str, size: u64) -> Result<(), String> {
         .records
         .iter_mut()
         .find(|record| record.id == id)
-        .ok_or_else(|| format!("未找到 ID 为 {} 的迁移记录", id))?;
+        .ok_or_else(|| crate::localized_format!("未找到 ID 为 {} 的迁移记录",
+            "No migration record with ID {}", id))?;
     record.size = size;
     save_history(&storage)
 }
@@ -316,7 +326,8 @@ pub fn update_migration_record_status(original_path: &str, new_status: &str) -> 
     });
 
     if !found {
-        return Err(format!("未找到路径 {} 的迁移记录", original_path));
+        return Err(crate::localized_format!("未找到路径 {} 的迁移记录",
+            "No migration record for path {}", original_path));
     }
 
     save_history(&storage)
@@ -358,7 +369,7 @@ pub fn cleanup_broken_record(history_id: String) -> Result<MigrationResult, Stri
         .records
         .iter()
         .position(|r| r.id == history_id && r.status == "active")
-        .ok_or("未找到该迁移记录")?;
+        .ok_or(crate::i18n::text("未找到该迁移记录", "Migration record not found"))?;
 
     let record = storage.records[record_index].clone();
     let original = std::path::Path::new(&record.original_path);
@@ -368,8 +379,8 @@ pub fn cleanup_broken_record(history_id: String) -> Result<MigrationResult, Stri
     if target.exists() && !is_empty_directory(target)? {
         return Ok(MigrationResult {
             success: false,
-            message: format!(
-                "目标目录仍包含数据，已拒绝自动删除：{}\n\n请先恢复数据，确认无误后再清理迁移记录。",
+            message: crate::localized_format!("目标目录仍包含数据，已拒绝自动删除：{}\n\n请先恢复数据，确认无误后再清理迁移记录。",
+                    "The destination still contains data: {}\n\nRestore the data and verify it before cleaning up the migration record.",
                 record.target_path
             ),
             new_path: Some(record.target_path),
@@ -395,7 +406,8 @@ pub fn cleanup_broken_record(history_id: String) -> Result<MigrationResult, Stri
 
     Ok(MigrationResult {
         success: true,
-        message: format!("已清理「{}」的迁移记录", record.app_name),
+        message: crate::localized_format!("已清理「{}」的迁移记录",
+            "Removed migration record for “{}”", record.app_name),
         new_path: None,
     })
 }
@@ -416,7 +428,8 @@ pub fn update_record_status_by_id(id: &str, new_status: &str) -> Result<(), Stri
         }
     });
     if !found {
-        return Err(format!("未找到 ID 为 {} 的记录", id));
+        return Err(crate::localized_format!("未找到 ID 为 {} 的记录",
+            "No record with ID {}", id));
     }
     save_history(&storage)
 }
@@ -448,7 +461,7 @@ pub fn check_link_status(record_id: String) -> Result<LinkStatusResult, String> 
         None => return Ok(LinkStatusResult {
             healthy: false, target_exists: false, is_junction: false,
             target_empty: false, original_exists: false,
-            error: Some("未找到该迁移记录".to_string()),
+            error: Some(crate::i18n::text("未找到该迁移记录", "Migration record not found").to_string()),
         }),
     };
 
@@ -549,8 +562,8 @@ pub fn clean_ghost_links() -> Result<CleanupResult, String> {
             })
             .unwrap_or(true);
         if !target_drive_present {
-            errors.push(format!(
-                "{} 的目标盘当前未连接，本次跳过清理：{}",
+            errors.push(crate::localized_format!("{} 的目标盘当前未连接，本次跳过清理：{}",
+                    "The destination drive for {} is disconnected. Skipped cleanup: {}",
                 record.app_name, record.target_path
             ));
             continue;
@@ -569,15 +582,16 @@ pub fn clean_ghost_links() -> Result<CleanupResult, String> {
             if utils::is_junction(original_path) {
                 // Junction → 正常删除
                 if let Err(e) = fs::remove_dir(original_path) {
-                    errors.push(format!("无法删除链接 {}: {}", record.original_path, e));
+                    errors.push(crate::localized_format!("无法删除链接 {}: {}",
+                        "Could not delete link {}: {}", record.original_path, e));
                     continue;
                 }
             } else {
                 // 非 Junction 的普通目录 → 拒绝删除以保护数据，但仍清理记录
                 // 场景：restore_app 已把数据移回但 Junction 实际是普通目录、或用户手动移回数据
-                errors.push(format!(
-                    "{} 的原路径 {} 是普通目录（非 Junction），已保留该目录并清理无效记录，请手动确认。\n\
+                errors.push(crate::localized_format!("{} 的原路径 {} 是普通目录（非 Junction），已保留该目录并清理无效记录，请手动确认。\n\
                      提示：若需重新迁移到 {}，应用已支持覆盖残留目录",
+                        "The original path for {} is now an ordinary folder: {}. Its contents were kept and the stale record was removed. Check the folder before making changes.\nTo migrate it to {} again, review any existing destination folder before overwriting it.",
                     record.app_name, record.original_path, record.target_path
                 ));
                 // 继续执行下方 status 更新，不 continue 阻塞
@@ -623,7 +637,8 @@ pub async fn remigrate_ghost_link(
         .records
         .iter()
         .find(|r| r.id == history_id && r.status == "active")
-        .ok_or_else(|| format!("迁移记录不存在或已失效: {}", history_id))?
+        .ok_or_else(|| crate::localized_format!("迁移记录不存在或已失效: {}",
+            "Migration record is missing or invalid: {}", history_id))?
         .clone();
 
     let original_path = Path::new(&record.original_path);
@@ -631,10 +646,11 @@ pub async fn remigrate_ghost_link(
 
     // 校验：原路径必须是真实目录（应用更新后的新版本），不能是 Junction
     if !original_path.is_dir() {
-        return Err(format!("原路径不存在，无法重新迁移：{}", record.original_path));
+        return Err(crate::localized_format!("原路径不存在，无法重新迁移：{}",
+            "Original path does not exist. Cannot migrate again: {}", record.original_path));
     }
     if utils::is_junction(original_path) {
-        return Err("原路径仍是有效的目录链接，无需重新迁移。".to_string());
+        return Err(crate::i18n::text("原路径仍是有效的目录链接，无需重新迁移。", "The original path is still a working directory link. No migration needed.").to_string());
     }
 
     // 目标目录非空且未确认 → 要求确认，避免误删目标里可能的数据
@@ -652,9 +668,11 @@ pub async fn remigrate_ghost_link(
 
     let target_parent = target_path
         .parent()
-        .ok_or_else(|| format!("目标路径缺少父目录: {}", record.target_path))?;
+        .ok_or_else(|| crate::localized_format!("目标路径缺少父目录: {}",
+            "Destination path has no parent folder: {}", record.target_path))?;
     if !target_parent.exists() {
-        return Err(format!("目标盘目录不存在: {}", target_parent.display()));
+        return Err(crate::localized_format!("目标盘目录不存在: {}",
+            "Destination drive folder does not exist: {}", target_parent.display()));
     }
 
     // 先清掉旧兜底元数据：migrate_app 成功后内部会按 original_path 重新写入，
@@ -695,7 +713,8 @@ pub async fn remigrate_ghost_link(
         )
     })
     .await
-    .map_err(|e| format!("重新迁移线程异常: {}", e))??;
+    .map_err(|e| crate::localized_format!("重新迁移线程异常: {}",
+        "Worker failed while migrating again: {}", e))??;
 
     if result.success {
         // migrate_app 已新建一条迁移记录并写盘；必须重新加载最新状态再删除
@@ -776,7 +795,7 @@ pub fn delete_migration_record(
         .records
         .iter()
         .position(|record| record.id == history_id)
-        .ok_or_else(|| "未找到该迁移记录".to_string())?;
+        .ok_or_else(|| crate::i18n::text("未找到该迁移记录", "Migration record not found").to_string())?;
 
     let record = storage.records.remove(index);
     save_history_without_mirror(&storage)?;
@@ -786,21 +805,21 @@ pub fn delete_migration_record(
         crate::storage::migrated_app_metadata::remove_migrated_app(&record.original_path);
     }
 
-    let mut backup_note = "自动备份中仍保留这条记录，可通过「恢复迁移记录 → 从备份导入」找回。";
+    let mut backup_note = crate::i18n::text("自动备份中仍保留这条记录，可通过「恢复迁移记录 → 从备份导入」找回。", "The automatic backup still contains this record. Recover it using Recover records → Import backup.");
     if remove_backup.unwrap_or(false) {
         crate::storage::mirror::remove_record_from_mirror(&history_id)?;
         if record.record_type == MigrationRecordType::App {
             crate::storage::mirror::remove_migrated_app_from_mirror(&record.original_path)?;
         }
-        backup_note = "已同时从自动备份中删除该记录。";
+        backup_note = crate::i18n::text("已同时从自动备份中删除该记录。", "The record was also deleted from the automatic backup.");
     }
 
     crate::app_manager::cache::invalidate();
 
     Ok(MigrationResult {
         success: true,
-        message: format!(
-            "已删除「{}」的迁移记录。\n\n原路径与目标位置的文件都没有改动；{}",
+        message: crate::localized_format!("已删除「{}」的迁移记录。\n\n原路径与目标位置的文件都没有改动；{}",
+                "Deleted the migration record for “{}”.\n\nFiles at the original and destination paths were preserved. {}",
             record.app_name, backup_note
         ),
         new_path: None,
@@ -816,9 +835,10 @@ pub fn delete_migration_record(
 pub fn export_history(dest_path: String) -> Result<(), String> {
     let src = get_history_file_path();
     if !src.exists() {
-        return Err("历史记录文件不存在，请先执行迁移操作".to_string());
+        return Err(crate::i18n::text("历史记录文件不存在，请先执行迁移操作", "History file does not exist. Migrate an item first.").to_string());
     }
-    fs::copy(&src, &dest_path).map_err(|e| format!("导出失败: {}", e))?;
+    fs::copy(&src, &dest_path).map_err(|e| crate::localized_format!("导出失败: {}",
+        "Export failed: {}", e))?;
     Ok(())
 }
 
@@ -826,13 +846,15 @@ pub fn export_history(dest_path: String) -> Result<(), String> {
 #[tauri::command]
 pub fn import_history(src_path: String) -> Result<u32, String> {
     let import_path = Path::new(&src_path);
-    if !import_path.exists() { return Err("导入文件不存在".to_string()); }
+    if !import_path.exists() { return Err(crate::i18n::text("导入文件不存在", "Import file does not exist").to_string()); }
 
     let contents = fs::read_to_string(import_path)
-        .map_err(|e| format!("读取导入文件失败: {}", e))?;
+        .map_err(|e| crate::localized_format!("读取导入文件失败: {}",
+            "Could not read import file: {}", e))?;
 
     let imported: HistoryStorage = serde_json::from_str(&contents)
-        .map_err(|e| format!("导入文件格式无效: {}", e))?;
+        .map_err(|e| crate::localized_format!("导入文件格式无效: {}",
+            "Invalid import file format: {}", e))?;
 
     let mut current = load_history();
     let existing_ids: HashSet<String> = current.records.iter().map(|r| r.id.clone()).collect();
@@ -874,7 +896,8 @@ pub async fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Re
             restore_app_windows(history_id, app_handle)
         })
         .await
-        .map_err(|e| format!("恢复线程异常: {}", e))?;
+        .map_err(|e| crate::localized_format!("恢复线程异常: {}",
+            "Restore worker failed: {}", e))?;
     }
 
     #[cfg(not(windows))]
@@ -882,7 +905,7 @@ pub async fn restore_app(history_id: String, app_handle: tauri::AppHandle) -> Re
         let _ = (history_id, app_handle);
         Ok(MigrationResult {
             success: false,
-            message: "恢复功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("恢复功能仅支持 Windows 系统", "Restore is available only on Windows").to_string(),
             new_path: None,
         })
     }
@@ -908,7 +931,7 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
             Some(i) => i,
             None => return Ok(MigrationResult {
                 success: false,
-                message: "未找到该迁移记录或已被恢复".to_string(),
+                message: crate::i18n::text("未找到该迁移记录或已被恢复", "Migration record not found or already restored").to_string(),
                 new_path: None,
             }),
         };
@@ -924,7 +947,7 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
         {
             if let Some(result) = mark_record_without_recoverable_data(
                 &history_id,
-                "原安装目录已不存在，目标目录为空或已被卸载清理。",
+                crate::i18n::text("原安装目录已不存在，目标目录为空或已被卸载清理。", "The original installation folder is missing and the destination is empty or was removed during uninstall."),
             )? {
                 return Ok(result);
             }
@@ -948,7 +971,8 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
         if !target_path.exists() {
             return Ok(MigrationResult {
                 success: false,
-                message: format!("目标路径不存在: {}，可能已被手动删除", record.target_path),
+                message: crate::localized_format!("目标路径不存在: {}，可能已被手动删除",
+                    "Destination does not exist: {}. It may have been deleted manually.", record.target_path),
                 new_path: None,
             });
         }
@@ -968,14 +992,8 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
                     .unwrap_or(false);
 
             let message = if target_still_exists {
-                format!(
-                    "检测到上次恢复未完成（原路径 {} 是普通目录而非链接）。\n\n\
-                     目标位置 {} 仍有数据。\n\n\
-                     修复方法：\n\
-                     1. 将 {} 目录下所有内容复制/合并到 {}\n\
-                     2. 删除 {} 目录\n\
-                     3. 删除 {} 目录\n\
-                     完成后此记录将自动标记为已损坏，可在迁移记录中清理。",
+                crate::localized_format!("上次恢复未完成：原路径 {} 是普通目录，目标 {} 仍有数据。请先备份两个目录。\n\n比较 {} 与 {}，将缺少的文件复制回原目录。验证恢复数据之前请保留 {}。请保留已恢复的原目录 {}，之后可在迁移记录中删除失效记录。",
+                        "A previous restore did not finish. The original path {} is now an ordinary folder.\n\nThe destination {} still contains data. Back up both folders before reconciling them.\n\nCompare the contents of {} with {} and copy any missing files back to the original folder. Keep {} until you have verified the restored files. Keep the restored folder at {}. You can then remove the stale record from Migration History.",
                     record.original_path,
                     record.target_path,
                     record.target_path,
@@ -984,11 +1002,11 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
                     record.original_path,
                 )
             } else {
-                format!(
-                    "原路径 {} 是普通目录（不是迁移创建的链接），且目标位置 {} 已无数据。\n\n\
+                crate::localized_format!("原路径 {} 是普通目录（不是迁移创建的链接），且目标位置 {} 已无数据。\n\n\
                      数据可能已在原路径恢复完毕（上次恢复部分成功）。\n\
                      请检查 {} 目录内容是否完整，若完整则无需恢复。\n\
                      若内容不完整，请手动从备份恢复。",
+                        "The original path {} is an ordinary folder and the destination {} has no data.\n\nA previous restore may have already returned your files. Check {} for completeness. If anything is missing, recover it from a backup.",
                     record.original_path,
                     record.target_path,
                     record.original_path,
@@ -1007,7 +1025,7 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
             &record.original_path,
             0.0,
             "checking",
-            "正在检查恢复条件...",
+            crate::i18n::text("正在检查恢复条件...", "Checking restore requirements..."),
             0,
             record.size,
         );
@@ -1047,10 +1065,10 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
             if !running.is_empty() {
                 return Ok(MigrationResult {
                     success: false,
-                    message: format!(
-                        "检测到以下程序正在运行，请关闭后重试：\n{}\n\n\
+                    message: crate::localized_format!("检测到以下程序正在运行，请关闭后重试：\n{}\n\n\
                          恢复前必须关闭应用，否则文件移动可能失败并导致数据损坏。",
-                        running.join("、")
+                            "The following processes are running. Close them and try again:\n{}\n\nClose the app before restoring to avoid failed moves or corrupted data.",
+                        running.join(crate::i18n::text("、", ", "))
                     ),
                     new_path: None,
                 });
@@ -1074,8 +1092,8 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
         // 同步移除兜底元数据，避免恢复后仍显示为"已迁移"
         crate::storage::migrated_app_metadata::remove_migrated_app(&record.original_path);
 
-        let mut message = format!(
-            "恢复成功！应用 {} 已从 {} 恢复到 {}（{}）",
+        let mut message = crate::localized_format!("恢复成功！应用 {} 已从 {} 恢复到 {}（{}）",
+                "Restored {} from {} to {} ({})",
             record.app_name,
             record.target_path,
             record.original_path,
@@ -1096,7 +1114,7 @@ fn restore_app_windows(history_id: String, app_handle: tauri::AppHandle) -> Resu
     {
         Ok(MigrationResult {
             success: false,
-            message: "恢复功能仅支持 Windows 系统".to_string(),
+            message: crate::i18n::text("恢复功能仅支持 Windows 系统", "Restore is available only on Windows").to_string(),
             new_path: None,
         })
     }
@@ -1115,14 +1133,16 @@ pub fn open_data_dir() -> Result<(), String> {
         std::process::Command::new("explorer")
             .arg(data_dir.to_string_lossy().as_ref())
             .spawn()
-            .map_err(|e| format!("无法打开资源管理器: {}", e))?;
+            .map_err(|e| crate::localized_format!("无法打开资源管理器: {}",
+                "Could not open Explorer: {}", e))?;
     }
     #[cfg(not(target_os = "windows"))]
     {
         std::process::Command::new("open")
             .arg(data_dir.to_string_lossy().as_ref())
             .spawn()
-            .map_err(|e| format!("无法打开文件管理器: {}", e))?;
+            .map_err(|e| crate::localized_format!("无法打开文件管理器: {}",
+                "Could not open file manager: {}", e))?;
     }
     Ok(())
 }
@@ -1134,7 +1154,8 @@ pub fn open_folder(path: String) -> Result<(), String> {
     {
         let path_obj = Path::new(&path);
         if !path_obj.exists() {
-            return Err(format!("路径不存在: {}", path));
+            return Err(crate::localized_format!("路径不存在: {}",
+                "Path does not exist: {}", path));
         }
 
         let result = if path_obj.is_dir() {
@@ -1144,9 +1165,10 @@ pub fn open_folder(path: String) -> Result<(), String> {
                 .arg("/select,").arg(&path).spawn()
         };
 
-        result.map(|_| ()).map_err(|e| format!("打开文件夹失败: {}", e))
+        result.map(|_| ()).map_err(|e| crate::localized_format!("打开文件夹失败: {}",
+            "Could not open folder: {}", e))
     }
 
     #[cfg(not(windows))]
-    { Err("此功能仅支持 Windows 系统".to_string()) }
+    { Err(crate::i18n::text("此功能仅支持 Windows 系统", "This feature is available only on Windows").to_string()) }
 }

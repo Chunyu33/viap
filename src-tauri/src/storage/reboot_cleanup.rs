@@ -66,8 +66,8 @@ impl RebootVerificationOutcome {
 
         let mut message = String::new();
         if !self.removed.is_empty() {
-            message.push_str(&format!(
-                "上次安排的重启删除已完成，共清理 {} 项残留。",
+            message.push_str(&crate::localized_format!("上次安排的重启删除已完成，共清理 {} 项残留。",
+                    "Scheduled restart cleanup completed. Removed {} leftover items.",
                 self.removed.len()
             ));
         }
@@ -75,16 +75,16 @@ impl RebootVerificationOutcome {
             if !message.is_empty() {
                 message.push('\n');
             }
-            message.push_str(&format!(
-                "仍有 {} 项未能删除（可能又被程序占用），可稍后重试：",
+            message.push_str(&crate::localized_format!("仍有 {} 项未能删除（可能又被程序占用），可稍后重试：",
+                    "Still pending: {} items could not be deleted. They may be in use. Try again later:",
                 self.still_present.len()
             ));
             for path in self.still_present.iter().take(MAX_NOTICE_ITEMS) {
                 message.push_str(&format!("\n· {}", path));
             }
             if self.still_present.len() > MAX_NOTICE_ITEMS {
-                message.push_str(&format!(
-                    "\n… 其余 {} 项见数据目录中的 {}",
+                message.push_str(&crate::localized_format!("\n… 其余 {} 项见数据目录中的 {}",
+                        "\n… For the other {} items, see {} in the data folder.",
                     self.still_present.len() - MAX_NOTICE_ITEMS,
                     STORAGE_FILE_NAME
                 ));
@@ -203,16 +203,22 @@ fn load_storage(storage: &Path) -> PendingRebootStorage {
 /// 原子写入（temp → rename），避免断电留下半个 JSON
 fn write_storage(storage: &Path, data: &PendingRebootStorage) -> Result<(), String> {
     let json = serde_json::to_string_pretty(data)
-        .map_err(|error| format!("序列化重启删除记录失败: {}", error))?;
+        .map_err(|error| crate::localized_format!("序列化重启删除记录失败: {}",
+            "Could not serialize restart cleanup record: {}", error))?;
     if let Some(parent) = storage.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("创建数据目录失败: {}", error))?;
+        fs::create_dir_all(parent).map_err(|error| crate::localized_format!("创建数据目录失败: {}",
+            "Could not create data folder: {}", error))?;
     }
 
     let temp_path = storage.with_extension("json.tmp");
-    let mut file = fs::File::create(&temp_path).map_err(|error| format!("创建临时文件失败: {}", error))?;
-    file.write_all(json.as_bytes()).map_err(|error| format!("写入临时文件失败: {}", error))?;
-    file.sync_all().map_err(|error| format!("同步临时文件失败: {}", error))?;
-    fs::rename(&temp_path, storage).map_err(|error| format!("替换重启删除记录失败: {}", error))
+    let mut file = fs::File::create(&temp_path).map_err(|error| crate::localized_format!("创建临时文件失败: {}",
+        "Could not create temporary file: {}", error))?;
+    file.write_all(json.as_bytes()).map_err(|error| crate::localized_format!("写入临时文件失败: {}",
+        "Could not write temporary file: {}", error))?;
+    file.sync_all().map_err(|error| crate::localized_format!("同步临时文件失败: {}",
+        "Could not sync temporary file: {}", error))?;
+    fs::rename(&temp_path, storage).map_err(|error| crate::localized_format!("替换重启删除记录失败: {}",
+        "Could not replace restart cleanup record: {}", error))
 }
 
 fn now_millis() -> u64 {

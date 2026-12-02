@@ -112,9 +112,9 @@ fn recover_interrupted_migration_at(journal: &Path) -> Option<String> {
         return match fs::rename(&backup, &source) {
             Ok(()) => {
                 clear_pending_migration_at(journal);
-                Some(format!(
-                    "上次迁移被中断，已自动把「{}」还原回 {}。\n\
+                Some(crate::localized_format!("上次迁移被中断，已自动把「{}」还原回 {}。\n\
                      目标位置可能残留一份未完成的副本：{}，确认数据无误后可手动清理。",
+                        "A previous migration was interrupted. Restored “{}” to {}.\nAn incomplete copy may remain at {}. Verify your data before removing it.",
                     pending.source_path, pending.source_path, pending.target_path
                 ))
             }
@@ -127,9 +127,9 @@ fn recover_interrupted_migration_at(journal: &Path) -> Option<String> {
                     error
                 );
                 // 保留日志，下次启动再试；同时提示用户数据位置
-                Some(format!(
-                    "上次迁移被中断，自动还原未成功。\n\
+                Some(crate::localized_format!("上次迁移被中断，自动还原未成功。\n\
                      数据仍在：{}\n原路径：{}",
+                        "A previous migration was interrupted and automatic restore failed.\nData location: {}\nOriginal path: {}",
                     pending.backup_path, pending.source_path
                 ))
             }
@@ -138,9 +138,9 @@ fn recover_interrupted_migration_at(journal: &Path) -> Option<String> {
 
     // 原路径与备份都不存在：数据可能已复制到目标位置，只提示不删除
     clear_pending_migration_at(journal);
-    Some(format!(
-        "上次迁移被中断，原路径 {} 不存在，也没有找到切换前的临时备份。\n\
+    Some(crate::localized_format!("上次迁移被中断，原路径 {} 不存在，也没有找到切换前的临时备份。\n\
          数据可能仍完整保存在：{}",
+            "A previous migration was interrupted. The original path {} and its temporary backup are missing.\nYour data may still be at: {}",
         pending.source_path, pending.target_path
     ))
 }

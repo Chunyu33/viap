@@ -1,3 +1,4 @@
+import { uiText, uiLocale } from '../i18n';
 // 迁移记录页面 — 桌面工具风格
 // 表格化行布局，紧凑信息密度
 
@@ -39,7 +40,7 @@ function formatDate(timestamp: number): string {
 }
 
 function formatFullDate(timestamp: number): string {
-  return new Date(timestamp).toLocaleString('zh-CN', {
+  return new Date(timestamp).toLocaleString(uiLocale(), {
     year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', second: '2-digit',
   });
@@ -164,7 +165,7 @@ function HistoryRow({
             </span>
             <span className={`badge flex-shrink-0 ${isLargeFolder ? 'text-[var(--color-warning)]' : ''}`}
               style={isLargeFolder ? { background: 'var(--color-warning-light)', color: 'var(--color-warning)' } : undefined}>
-              {isLargeFolder ? '文件夹' : '应用'}
+              {isLargeFolder ? uiText("文件夹") : uiText("应用")}
             </span>
           </div>
           <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{formatDate(record.migrated_at)}</p>
@@ -177,7 +178,7 @@ function HistoryRow({
             onClick={e => { e.stopPropagation(); onOpenPath(record.original_path); }}
             className="truncate cursor-pointer hover:underline"
             style={{ maxWidth: '40%', background: 'none', border: 'none', padding: 0, textAlign: 'left', color: 'inherit' }}
-            title={`打开所在文件夹：${record.original_path}`}
+            title={uiText("打开所在文件夹：{0}", record.original_path)}
           >
             {shortenPath(record.original_path)}
           </button>
@@ -187,17 +188,17 @@ function HistoryRow({
             onClick={e => { e.stopPropagation(); onOpenPath(record.target_path); }}
             className="truncate cursor-pointer hover:underline"
             style={{ maxWidth: '40%', background: 'none', border: 'none', padding: 0, textAlign: 'left', color: 'var(--color-success)' }}
-            title={`打开所在文件夹：${record.target_path}`}
+            title={uiText("打开所在文件夹：{0}", record.target_path)}
           >
             {shortenPath(record.target_path)}
           </button>
         </div>
 
         {/* status */}
-        <div className="flex-shrink-0 w-5 flex justify-center" title={linkStatus === 'healthy' ? '正常' : linkStatus === 'broken_fixable' ? '链接失效，可重新迁移修复' : linkStatus === 'broken_lost' ? '数据已丢失，只能清理' : linkStatus === 'no_data' ? '应用已卸载，没有可恢复的数据' : ''}>
+        <div className="flex-shrink-0 w-5 flex justify-center" title={linkStatus === 'healthy' ? uiText("正常") : linkStatus === 'broken_fixable' ? uiText("链接失效，可重新迁移修复") : linkStatus === 'broken_lost' ? uiText("数据已丢失，只能清理") : linkStatus === 'no_data' ? uiText("应用已卸载，没有可恢复的数据") : ''}>
           {linkStatus === 'checking' && <Loader2 className="w-3.5 h-3.5 animate-spin" style={{ color: 'var(--text-tertiary)' }} />}
           {linkStatus === 'healthy' && <CheckCircle2 className="w-3.5 h-3.5" style={{ color: 'var(--color-success)' }} />}
-          {(linkStatus === 'broken_fixable' || linkStatus === 'broken_lost' || linkStatus === 'no_data') && <span title={linkStatus === 'no_data' ? '应用已卸载，没有可恢复的数据' : '链接失效，可重新迁移或清理'}><AlertTriangle className="w-3.5 h-3.5" style={{ color: linkStatus === 'broken_lost' || linkStatus === 'no_data' ? 'var(--color-danger)' : 'var(--color-warning)' }} /></span>}
+          {(linkStatus === 'broken_fixable' || linkStatus === 'broken_lost' || linkStatus === 'no_data') && <span title={linkStatus === 'no_data' ? uiText("应用已卸载，没有可恢复的数据") : uiText("链接失效，可重新迁移或清理")}><AlertTriangle className="w-3.5 h-3.5" style={{ color: linkStatus === 'broken_lost' || linkStatus === 'no_data' ? 'var(--color-danger)' : 'var(--color-warning)' }} /></span>}
         </div>
 
         {/* size */}
@@ -221,20 +222,20 @@ function HistoryRow({
                 color: 'var(--color-primary)',
                 borderColor: 'var(--color-primary)',
               }}
-              title="应用更新或手动改动导致链接失效，将原路径当前内容重新迁移到目标位置并重建链接"
+              title={uiText("应用更新或手动改动导致链接失效，将原路径当前内容重新迁移到目标位置并重建链接")}
             >
               {isRestoring ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-              {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : '重新迁移'}
+              {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : uiText("重新迁移")}
             </button>
             <button
               onClick={e => { e.stopPropagation(); onCleanup?.(record.id); }}
               disabled={isRestoring}
               className="btn btn-sm h-6 text-[11px] flex-shrink-0"
               style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}
-              title="清理残留记录（不删除原路径数据）"
+              title={uiText("清理残留记录（不删除原路径数据）")}
             >
               <Trash2 className="w-3 h-3" />
-              清理
+              {uiText("清理")}
             </button>
           </>
         ) : (linkStatus === 'broken_lost' || linkStatus === 'no_data') ? (
@@ -243,10 +244,10 @@ function HistoryRow({
             disabled={isRestoring}
             className="btn btn-sm h-6 text-[11px] flex-shrink-0"
             style={{ color: 'var(--color-danger)', borderColor: 'var(--color-danger)' }}
-            title={linkStatus === 'no_data' ? '应用已卸载，没有可恢复的数据，清理记录' : '清理残留记录（数据已丢失，无法恢复）'}
+            title={linkStatus === 'no_data' ? uiText("应用已卸载，没有可恢复的数据，清理记录") : uiText("清理残留记录（数据已丢失，无法恢复）")}
           >
             {isRestoring ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-            {linkStatus === 'no_data' ? '清理记录' : '清理'}
+            {linkStatus === 'no_data' ? uiText("清理记录") : uiText("清理")}
           </button>
         ) : (
           <button
@@ -259,11 +260,11 @@ function HistoryRow({
               borderColor: 'var(--color-primary)',
               color: 'var(--color-primary)',
             } : undefined}
-            title={linkStatus === 'checking' ? '检测中…' : '恢复'}
+            title={linkStatus === 'checking' ? uiText("检测中…") : uiText("恢复")}
           >
             {isRestoring ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />}
             {/* 恢复中展示后端百分比，避免历史页只能看到 loading。 */}
-            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : '恢复'}
+            {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : uiText("恢复")}
           </button>
         )}
 
@@ -291,56 +292,56 @@ function HistoryRow({
       >
         <div className="px-5 py-3 grid grid-cols-2 gap-x-8 gap-y-2 text-[11px]">
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>原始路径</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("原始路径")}</span>
             <button
               type="button"
               onClick={() => onOpenPath(record.original_path)}
               className="break-all mt-0.5 flex items-start gap-1 text-left cursor-pointer hover:underline"
               style={{ background: 'none', border: 'none', padding: 0, color: 'var(--text-primary)' }}
-              title="打开所在文件夹"
+              title={uiText("打开所在文件夹")}
             >
               <FolderOpen className="w-3 h-3 mt-0.5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
               {record.original_path}
             </button>
           </div>
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>目标路径</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("目标路径")}</span>
             <button
               type="button"
               onClick={() => onOpenPath(record.target_path)}
               className="break-all mt-0.5 flex items-start gap-1 text-left cursor-pointer hover:underline"
               style={{ background: 'none', border: 'none', padding: 0, color: 'var(--text-primary)' }}
-              title="打开所在文件夹"
+              title={uiText("打开所在文件夹")}
             >
               <FolderOpen className="w-3 h-3 mt-0.5 flex-shrink-0" style={{ color: 'var(--color-primary)' }} />
               {record.target_path}
             </button>
           </div>
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>迁移时间</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("迁移时间")}</span>
             <p style={{ color: 'var(--text-primary)' }}>{formatFullDate(record.migrated_at)}</p>
           </div>
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>记录 ID</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("记录 ID")}</span>
             <p className="break-all text-[10px]" style={{ color: 'var(--text-primary)' }}>{record.id}</p>
           </div>
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>链接状态</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("链接状态")}</span>
             <p style={{
               color: linkStatus === 'healthy' ? 'var(--color-success)'
                 : linkStatus === 'broken_fixable' ? 'var(--color-warning)'
                 : linkStatus === 'broken_lost' ? 'var(--color-danger)'
                 : 'var(--text-secondary)'
             }}>
-              {linkStatus === 'healthy' ? '正常'
-                : linkStatus === 'broken_fixable' ? '链接失效（应用更新或手动改动），可重新迁移修复'
-                : linkStatus === 'broken_lost' ? '严重损坏（数据已丢失，只能清理）'
-                : linkStatus === 'checking' ? '检查中'
-                : '未知'}
+              {linkStatus === 'healthy' ? uiText("正常")
+                : linkStatus === 'broken_fixable' ? uiText("链接失效（应用更新或手动改动），可重新迁移修复")
+                : linkStatus === 'broken_lost' ? uiText("严重损坏（数据已丢失，只能清理）")
+                : linkStatus === 'checking' ? uiText("检查中")
+                : uiText("未知")}
             </p>
           </div>
           <div>
-            <span style={{ color: 'var(--text-tertiary)' }}>大小</span>
+            <span style={{ color: 'var(--text-tertiary)' }}>{uiText("大小")}</span>
             <p style={{ color: 'var(--text-primary)' }}>{formatSize(record.size)}</p>
           </div>
         </div>
@@ -402,7 +403,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       setDeleteBackupToo(false);
       await loadHistory();
     } catch (error) {
-      showToast(`删除失败: ${error}`, 'error');
+      showToast(uiText("删除失败: {0}", error), 'error');
     } finally {
       setDeleting(false);
     }
@@ -472,7 +473,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       });
     } catch (error) {
       console.error('Failed to load history:', error);
-      showToast('加载历史记录失败', 'error');
+      showToast(uiText("加载历史记录失败"), 'error');
     } finally { setLoading(false); }
   }
 
@@ -487,10 +488,10 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
         setCachedStatus(historyId, 'unknown' as LinkStatus);
         await loadHistory();
       } else {
-        showToast(result.message || '清理失败', 'error');
+        showToast(result.message || uiText("清理失败"), 'error');
       }
     } catch (error) {
-      showToast(`清理失败: ${error}`, 'error');
+      showToast(uiText("清理失败: {0}", error), 'error');
     } finally {
       setRestoringId(null);
     }
@@ -523,9 +524,9 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       if (!result.success && result.message.startsWith('TARGET_NOT_EMPTY_CONFIRM:')) {
         const targetPath = result.message.replace('TARGET_NOT_EMPTY_CONFIRM:', '');
         const confirmed = await confirm(
-          `目标目录 ${targetPath} 不为空，重新迁移将覆盖其中的内容。\n\n` +
-          '原路径当前的内容（应用更新后的新版本）会完整迁移过去，目标中现有文件将被删除。是否继续？',
-          { title: '确认覆盖目标目录', kind: 'warning' },
+          uiText("目标目录 {0} 不为空，重新迁移将覆盖其中的内容。\n\n", targetPath) +
+          uiText("原路径当前的内容（应用更新后的新版本）会完整迁移过去，目标中现有文件将被删除。是否继续？"),
+          { title: uiText("确认覆盖目标目录"), kind: 'warning' },
         );
         if (!confirmed) return;
         result = await invoke<MigrationResult>('remigrate_ghost_link', { historyId, forceOverwrite: true });
@@ -536,10 +537,10 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
         setCachedStatus(historyId, 'unknown' as LinkStatus);
         await loadHistory();
       } else {
-        showToast(result.message || '重新迁移失败', 'error');
+        showToast(result.message || uiText("重新迁移失败"), 'error');
       }
     } catch (error) {
-      showToast(`重新迁移失败: ${error}`, 'error');
+      showToast(uiText("重新迁移失败: {0}", error), 'error');
     } finally {
       if (unlisten) unlisten();
       setRestoringId(null);
@@ -568,7 +569,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       const result = await invoke<MigrationResult>('restore_app', { historyId });
 
       if (result.success) {
-        showToast('已成功恢复', 'success');
+        showToast(uiText("已成功恢复"), 'success');
         // 清除该条记录的健康状态缓存，避免缓存过期前显示旧状态
         setCachedStatus(historyId, 'unknown' as LinkStatus);
         await loadHistory();
@@ -578,14 +579,14 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           showToast(result.message.replace('RECORD_CLEANED_NO_DATA:', ''), 'info', 8000);
           setCachedStatus(historyId, 'unknown' as LinkStatus);
           await loadHistory();
-        } else if (result.message.includes('另一个恢复任务')) {
-          showToast('请等待当前恢复任务完成后再操作', 'info');
+        } else if (result.message === uiText("另一个迁移或恢复任务正在进行中，请等待完成后再试")) {
+          showToast(uiText("请等待当前恢复任务完成后再操作"), 'info');
         } else {
           showToast(result.message, 'error');
         }
       }
     } catch (error) {
-      showToast(`恢复失败: ${error}`, 'error');
+      showToast(uiText("恢复失败: {0}", error), 'error');
     } finally {
       if (unlisten) unlisten();
       setRestoreProgressMap(prev => {
@@ -641,7 +642,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
     try {
       await invoke('open_folder', { path: parent || path });
     } catch (error) {
-      showToast(`无法打开该位置：${error}`, 'error');
+      showToast(uiText("无法打开该位置：{0}", error), 'error');
     }
   }
 
@@ -650,9 +651,9 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
     setSizeScanRunning(true);
     try {
       const queued = await invoke<number>('start_recovered_size_scan');
-      showToast(queued > 0 ? `正在后台统计 ${queued} 条记录的大小` : '没有需要补全的记录', queued > 0 ? 'success' : 'info');
+      showToast(queued > 0 ? uiText("正在后台统计 {0} 条记录的大小", queued) : uiText("没有需要补全的记录"), queued > 0 ? 'success' : 'info');
     } catch (error) {
-      showToast(`补全大小失败: ${error}`, 'error');
+      showToast(uiText("补全大小失败: {0}", error), 'error');
     } finally {
       setSizeScanRunning(false);
     }
@@ -677,8 +678,8 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
         case 'date_asc': return a.migrated_at - b.migrated_at;
         case 'size_desc': return b.size - a.size;
         case 'size_asc': return a.size - b.size;
-        case 'name_asc': return a.app_name.localeCompare(b.app_name, 'zh-CN');
-        case 'name_desc': return b.app_name.localeCompare(a.app_name, 'zh-CN');
+        case 'name_asc': return a.app_name.localeCompare(b.app_name, uiLocale());
+        case 'name_desc': return b.app_name.localeCompare(a.app_name, uiLocale());
         case 'path_asc': return (a.original_path || '').localeCompare(b.original_path || '');
         case 'path_desc': return (b.original_path || '').localeCompare(a.original_path || '');
         default: return b.migrated_at - a.migrated_at;
@@ -702,7 +703,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           <div className="relative flex-1 min-w-[170px] max-w-[30%]">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5" style={{ color: 'var(--text-tertiary)' }} />
             <input
-              type="text" placeholder="搜索名称..." value={searchQuery}
+              type="text" placeholder={uiText("搜索名称...")} value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               className="w-full h-8 pl-7 pr-7 text-[12px] rounded border outline-none transition-colors"
               style={{ background: 'var(--bg-input)', borderColor: 'var(--border-color-control)', color: 'var(--text-primary)' }}
@@ -723,21 +724,21 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           </div>
           <FilterSelect value={filterType} onChange={setFilterType}
             options={[
-              { value: 'all' as const, label: '全部类型' },
-              { value: 'App' as const, label: '应用' },
-              { value: 'LargeFolder' as const, label: '文件夹' },
+              { value: 'all' as const, label: uiText("全部类型") },
+              { value: 'App' as const, label: uiText("应用") },
+              { value: 'LargeFolder' as const, label: uiText("文件夹") },
             ]}
             className="flex-1 min-w-[104px] max-w-[12%]" />
           <FilterSelect value={sortBy} onChange={setSortBy}
             options={[
-              { value: 'date_desc' as const, label: '最新优先' },
-              { value: 'date_asc' as const, label: '最早优先' },
-              { value: 'name_asc' as const, label: '名称 A-Z' },
-              { value: 'name_desc' as const, label: '名称 Z-A' },
-              { value: 'path_asc' as const, label: '路径 A-Z' },
-              { value: 'path_desc' as const, label: '路径 Z-A' },
-              { value: 'size_desc' as const, label: '体积最大' },
-              { value: 'size_asc' as const, label: '体积最小' },
+              { value: 'date_desc' as const, label: uiText("最新优先") },
+              { value: 'date_asc' as const, label: uiText("最早优先") },
+              { value: 'name_asc' as const, label: uiText("名称 A-Z") },
+              { value: 'name_desc' as const, label: uiText("名称 Z-A") },
+              { value: 'path_asc' as const, label: uiText("路径 A-Z") },
+              { value: 'path_desc' as const, label: uiText("路径 Z-A") },
+              { value: 'size_desc' as const, label: uiText("体积最大") },
+              { value: 'size_asc' as const, label: uiText("体积最小") },
             ]}
             className="flex-1 min-w-[104px] max-w-[12%]" />
           {/* stats — 原独立行移至此处，节省垂直空间 */}
@@ -745,20 +746,20 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
             <div className="flex items-center gap-3 text-[12px] ml-2">
               <span style={{ color: 'var(--text-secondary)' }}>
                 <History className="w-3.5 h-3.5 inline mr-1" style={{ color: 'var(--text-primary)' }} />
-                <strong style={{ color: 'var(--text-primary)' }}>{records.length}</strong> 项
+                <strong style={{ color: 'var(--text-primary)' }}>{records.length}</strong> {uiText("项")}
               </span>
               <span style={{ color: 'var(--text-secondary)' }}>
-                已释放 <strong style={{ color: 'var(--color-success)' }}>{formatSize(totalSize)}</strong>
+                {uiText("已释放")} <strong style={{ color: 'var(--color-success)' }}>{formatSize(totalSize)}</strong>
               </span>
               {brokenCount > 0 && (
                 <span style={{ color: 'var(--color-danger)' }}>
                   <AlertTriangle className="w-3.5 h-3.5 inline mr-1" />
-                  <strong>{brokenCount}</strong> 个异常
+                  <strong>{brokenCount}</strong> {uiText("个异常")}
                 </span>
               )}
               {filteredRecords.length !== records.length && (
                 <span style={{ color: 'var(--text-tertiary)' }}>
-                  显示 {filteredRecords.length}/{records.length}
+                  {uiText("显示")} {filteredRecords.length}/{records.length}
                 </span>
               )}
             </div>
@@ -768,19 +769,19 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
               onClick={handleFillSizes}
               disabled={sizeScanRunning}
               className="btn h-8 text-[12px] flex-shrink-0"
-              title="重新遍历目标目录，补全体积显示为 -- 的记录"
+              title={uiText("重新遍历目标目录，补全体积显示为 -- 的记录")}
             >
               {sizeScanRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <HardDrive className="w-3.5 h-3.5" />}
-              补全大小 ({missingSizeCount})
+              {uiText("补全大小 (")}{missingSizeCount})
             </button>
           )}
           <button
             onClick={() => setLinkRecoveryOpen(true)}
             className="btn h-8 text-[12px] flex-shrink-0"
-            title="记录被误删后，扫描目录联接重建迁移记录"
+            title={uiText("记录被误删后，扫描目录联接重建迁移记录")}
           >
             <Link2 className="w-3.5 h-3.5" />
-            恢复记录
+            {uiText("恢复记录")}
           </button>
           <button onClick={loadHistory} disabled={loading} className="btn h-8 text-[12px] flex-shrink-0 ml-auto">
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -795,12 +796,12 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       ) : records.length === 0 ? (
         <EmptyState
           icon={<History />}
-          title="暂无迁移记录"
-          description="迁移应用或文件夹后将在此显示；若记录被误删可从目录联接重建"
+          title={uiText("暂无迁移记录")}
+          description={uiText("迁移应用或文件夹后将在此显示；若记录被误删可从目录联接重建")}
           action={
             <button onClick={() => setLinkRecoveryOpen(true)} className="btn h-7 text-[12px]">
               <Link2 className="w-3.5 h-3.5" />
-              扫描恢复迁移记录
+              {uiText("扫描恢复迁移记录")}
             </button>
           }
         />
@@ -812,12 +813,12 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           <div className="flex items-center gap-3 flex-shrink-0 text-[10px] uppercase tracking-wider"
             style={{ padding: '0 8px', height: '24px', color: 'var(--text-tertiary)', borderBottom: '1px solid var(--border-color-divider)' }}>
             <div className="flex-shrink-0 w-7" />
-            <SortHeader label="名称" sortKey="name" sortBy={sortBy} onSort={handleColumnSort}
+            <SortHeader label={uiText("名称")} sortKey="name" sortBy={sortBy} onSort={handleColumnSort}
               style={{ width: '180px', flexShrink: 0 }} />
-            <SortHeader label="原路径" sortKey="path" sortBy={sortBy} onSort={handleColumnSort}
+            <SortHeader label={uiText("原路径")} sortKey="path" sortBy={sortBy} onSort={handleColumnSort}
               style={{ flex: 1, minWidth: 0 }} />
             <div className="flex-shrink-0 w-5" />
-            <SortHeader label="大小" sortKey="size" sortBy={sortBy} onSort={handleColumnSort}
+            <SortHeader label={uiText("大小")} sortKey="size" sortBy={sortBy} onSort={handleColumnSort}
               style={{ width: '64px', textAlign: 'right', flexShrink: 0 }} />
             <span className="flex-shrink-0" style={{ width: '84px' }} />
           </div>
@@ -826,7 +827,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           <div className="flex-1 overflow-y-auto min-h-0"
             style={{ paddingBottom: totalPages > 1 ? PAGER_OVERLAY_RESERVE_PX : undefined }}>
             {pageRecords.length === 0 ? (
-              <EmptyState icon={<Search />} title="无匹配记录" description="尝试调整筛选条件或搜索关键词" />
+              <EmptyState icon={<Search />} title={uiText("无匹配记录")} description={uiText("尝试调整筛选条件或搜索关键词")} />
             ) : (
               pageRecords.map(record => (
                 <HistoryRow key={record.id} record={record}
@@ -861,7 +862,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                 }}
               >
                 <button onClick={() => setCurrentPage(p => Math.max(1, p - 1))} disabled={currentPage === 1}
-                  className="btn h-6 text-[11px] px-2">上一页</button>
+                  className="btn h-6 text-[11px] px-2">{uiText("上一页")}</button>
                 {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
                   <button key={p} onClick={() => setCurrentPage(p)}
                     className="h-6 min-w-[24px] text-[11px] rounded border transition-colors"
@@ -874,7 +875,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                   </button>
                 ))}
                 <button onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))} disabled={currentPage === totalPages}
-                  className="btn h-6 text-[11px] px-2">下一页</button>
+                  className="btn h-6 text-[11px] px-2">{uiText("下一页")}</button>
               </div>
             </div>
           )}
@@ -889,7 +890,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           items={[
             {
               key: 'delete',
-              label: '删除记录',
+              label: uiText("删除记录"),
               icon: <Trash2 className="w-3 h-3" />,
               danger: true,
               onSelect: () => setDeleteTarget(rowMenu.record),
@@ -902,7 +903,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
       <Modal
         isOpen={deleteTarget !== null}
         onClose={() => { if (!deleting) { setDeleteTarget(null); setDeleteBackupToo(false); } }}
-        title="删除迁移记录"
+        title={uiText("删除迁移记录")}
       >
         {deleteTarget && (
           <div className="flex flex-col gap-3">
@@ -913,8 +914,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
             </div>
 
             <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
-              删除记录<strong style={{ color: 'var(--text-primary)' }}>不会删除任何文件</strong>：
-              原路径仍是链接，目标位置的数据也保持原样。如果之后需要这条记录，可以在「恢复迁移记录」里重新扫描出来。
+              {uiText("删除记录")}<strong style={{ color: 'var(--text-primary)' }}>{uiText("不会删除任何文件")}</strong>{uiText("： 原路径仍是链接，目标位置的数据也保持原样。如果之后需要这条记录，可以在「恢复迁移记录」里重新扫描出来。")}
             </p>
 
             <label className="flex items-start gap-2 cursor-pointer text-[12px]" style={{ color: 'var(--text-secondary)' }}>
@@ -925,9 +925,9 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                 className="mt-0.5"
               />
               <span>
-                同时从自动备份中删除这条记录
+                {uiText("同时从自动备份中删除这条记录")}
                 <span className="block text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                  不勾选（默认）：备份里仍保留这条记录，之后可从备份导入找回
+                  {uiText("不勾选（默认）：备份里仍保留这条记录，之后可从备份导入找回")}
                 </span>
               </span>
             </label>
@@ -938,7 +938,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                 onClick={() => { setDeleteTarget(null); setDeleteBackupToo(false); }}
                 disabled={deleting}
               >
-                取消
+                {uiText("取消")}
               </button>
               <button
                 className="btn h-8 text-[12px]"
@@ -947,7 +947,7 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                 disabled={deleting}
               >
                 {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                {deleting ? '删除中...' : '确认删除'}
+                {deleting ? uiText("删除中...") : uiText("确认删除")}
               </button>
             </div>
           </div>

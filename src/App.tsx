@@ -1,3 +1,4 @@
+import { uiText } from './i18n';
 // Viap - 主应用组件
 // 企业级模块化设计
 // 集成主题系统，支持浅色/深色/跟随系统三种模式
@@ -35,16 +36,16 @@ export const TabNavigationContext = createContext<((tab: TabType) => void) | nul
 export function useThemeContext() {
   const context = useContext(ThemeContext);
   if (!context) {
-    throw new Error('useThemeContext 必须在 ThemeContext.Provider 内使用');
+    throw new Error(uiText("useThemeContext 必须在 ThemeContext.Provider 内使用"));
   }
   return context;
 }
 
 const tabs: { id: TabType; label: string; Icon: typeof FolderSync }[] = [
-  { id: 'migration', label: '应用管理', Icon: FolderSync },
-  { id: 'folders', label: '数据迁移', Icon: FolderArchive },
-  { id: 'history', label: '迁移记录', Icon: History },
-  { id: 'settings', label: '设置', Icon: SettingsIcon },
+  { id: 'migration', label: uiText("应用管理"), Icon: FolderSync },
+  { id: 'folders', label: uiText("数据迁移"), Icon: FolderArchive },
+  { id: 'history', label: uiText("迁移记录"), Icon: History },
+  { id: 'settings', label: uiText("设置"), Icon: SettingsIcon },
 ];
 
 /** 页面容器 — absolute 填充父容器，底部滑入 + 淡入过渡 */
@@ -87,7 +88,7 @@ function App() {
       const diskList = await invoke<DiskUsage[]>('get_disk_usage');
       setDisks(diskList);
     } catch (error) {
-      console.error('获取全局磁盘信息失败:', error);
+      console.error(uiText("获取全局磁盘信息失败:"), error);
       setDisks([]);
     } finally {
       setDiskLoading(false);

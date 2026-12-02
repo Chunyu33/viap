@@ -1,3 +1,4 @@
+import { uiText } from '../i18n';
 // 批量迁移的公共辅助：结果类型、目标盘可用空间、确认文案。
 //
 // 应用管理与数据迁移的批量流程几乎一致，确认框要展示的信息也相同，
@@ -63,26 +64,26 @@ interface BatchConfirmParams {
  */
 export function buildBatchConfirmMessage(params: BatchConfirmParams): string {
   const { noun, count, targetDir, totalBytes, freeBytes, riskyCount, extraWarning } = params;
-  const lines = [`即将批量迁移 ${count} ${noun}到：`, targetDir, ''];
+  const lines = [uiText("即将批量迁移 {0} {1}到：", count, noun), targetDir, ''];
 
   const totalText = formatTotalBytes(totalBytes);
   const freeText = freeBytes === null ? null : formatTotalBytes(freeBytes);
   if (totalText && freeText) {
-    lines.push(`共 ${totalText} · 目标盘剩余 ${freeText}`);
+    lines.push(uiText("共 {0} · 目标盘剩余 {1}", totalText, freeText));
     // 空间不足时提前说清楚：否则用户只会在中途看到某一个项目失败
     if (freeBytes !== null && freeBytes < totalBytes) {
-      lines.push('⚠ 目标盘剩余空间不足，放不下的项目会迁移失败');
+      lines.push(uiText("⚠ 目标盘剩余空间不足，放不下的项目会迁移失败"));
     }
   } else if (totalText) {
-    lines.push(`共 ${totalText}`);
+    lines.push(uiText("共 {0}", totalText));
   } else {
-    lines.push('体积未知（尚未扫描大小）');
+    lines.push(uiText("体积未知（尚未扫描大小）"));
   }
 
   if (riskyCount > 0) {
-    lines.push(`其中 ${riskyCount} 个位于高风险目录，批量迁移会跳过它们`);
+    lines.push(uiText("其中 {0} 个位于高风险目录，批量迁移会跳过它们", riskyCount));
   }
   if (extraWarning) lines.push('', extraWarning);
-  lines.push('', '是否继续？');
+  lines.push('', uiText("是否继续？"));
   return lines.join('\n');
 }
