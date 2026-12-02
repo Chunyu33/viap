@@ -8,7 +8,7 @@
 // 噪声消减：PE 元数据校验 + Shannon 熵值检测 + 硬黑名单 + 系统组件过滤
 // 性能：rayon 并行化 + 延迟大小计算 + MTime 增量缓存 + 提前终止
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -32,6 +32,10 @@ const ENTROPY_THRESHOLD: f64 = 3.5;
 const EARLY_EXIT_APP_COUNT: usize = 1000;
 /// 评分阈值
 const SCORE_THRESHOLD: f32 = 0.35;
+
+/// 平台启动器 exe：其快捷方式只是启动游戏的入口，目标目录是客户端而非游戏本体
+#[cfg(windows)]
+const PLATFORM_LAUNCHER_EXES: &[&str] = &["steam.exe"];
 
 lazy_static::lazy_static! {
     /// 缓存的下载目录路径
@@ -766,6 +770,11 @@ impl AppScanner {
         if is_installer_like_exe(&exe_name_lower) {
             return None;
         }
+        // 平台启动器的快捷方式（如 Steam 游戏的 .lnk 目标是 steam.exe）指向的是客户端而非游戏本体；
+        // 游戏目录已由注册表项解析，这里放行会把客户端根目录再列一次
+        if PLATFORM_LAUNCHER_EXES.contains(&exe_name_lower.as_str()) {
+            return None;
+        }
 
         // parent() 在某些 Windows API 场景下可能带尾部反斜杠，统一 trim 再重建
         let dir_path = target_path.parent()?.to_path_buf();
@@ -963,8 +972,99 @@ fn normalize_path(path: &str) -> String {
     without_tail.to_lowercase()
 }
 
+/// 从 `steam://uninstall/<id>` 里取 appid；不是 Steam 卸载命令时返回 None
+#[cfg(windows)]
+fn steam_app_id(uninstall_string: &str) -> Option<&str> {
+    let marker = "steam://uninstall/";
+    let start = uninstall_string.to_lowercase().find(marker)? + marker.len();
+    let rest = &uninstall_string[start..];
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    (end > 0).then(|| &rest[..end])
+}
+
+/// Steam 库根目录：客户端自身 + libraryfolders.vdf 里登记的其他库（游戏可能装在别的盘）
+#[cfg(windows)]
+fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
+    let mut roots = vec![steam_root.to_path_buf()];
+    let vdf_path = steam_root.join("steamapps").join("libraryfolders.vdf");
+    let Ok(content) = std::fs::read_to_string(&vdf_path) else {
+        return roots;
+    };
+    // VDF 里反斜杠写成 \\，取值后要还原；只认 "path" 行，不引入完整 VDF 解析
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("\"path\"") {
+            continue;
+        }
+        let unescaped = trimmed
+            .trim_start_matches("\"path\"")
+            .trim()
+            .trim_matches('"')
+            .replace("\\\\", "\\");
+        if unescaped.is_empty() {
+            continue;
+        }
+        let already_listed = roots
+            .iter()
+            .any(|root| normalize_path(&root.to_string_lossy()) == normalize_path(&unescaped));
+        if !already_listed {
+            roots.push(PathBuf::from(unescaped));
+        }
+    }
+    roots
+}
+
+/// 读某个库里 appmanifest_<id>.acf 的 installdir，拼出并校验真实游戏目录
+#[cfg(windows)]
+fn steam_game_dir_from_manifest(library: &Path, app_id: &str) -> Option<String> {
+    let manifest = library
+        .join("steamapps")
+        .join(format!("appmanifest_{}.acf", app_id));
+    let content = std::fs::read_to_string(manifest).ok()?;
+    let install_dir = content.lines().find_map(|line| {
+        let trimmed = line.trim();
+        trimmed
+            .starts_with("\"installdir\"")
+            .then(|| {
+                trimmed
+                    .trim_start_matches("\"installdir\"")
+                    .trim()
+                    .trim_matches('"')
+                    .to_string()
+            })
+    })?;
+    if install_dir.is_empty() {
+        return None;
+    }
+    let dir = library.join("steamapps").join("common").join(&install_dir);
+    if !dir.is_dir() {
+        return None;
+    }
+    Some(dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string())
+}
+
+/// Steam 游戏的卸载项（"Steam App <id>"）InstallLocation 常为空，DisplayIcon / UninstallString
+/// 又都指向客户端的 steam.exe。按通用回退链会把客户端根目录当成游戏目录：体积算成整个
+/// 游戏库，迁移时会连库一起搬走。这里改按 appid 从 Steam 自己的清单定位真实目录。
+#[cfg(windows)]
+fn resolve_steam_game_location(uninstall_string: &str) -> Option<ResolvedInstallLocation> {
+    let app_id = steam_app_id(uninstall_string)?;
+    let steam_root = extract_dir_from_command_string(uninstall_string)?;
+    for library in steam_library_roots(Path::new(&steam_root)) {
+        if let Some(dir) = steam_game_dir_from_manifest(&library, app_id) {
+            return Some(ResolvedInstallLocation::Verified(dir));
+        }
+    }
+    orbit_log!("DEBUG", "scanner", "Steam 游戏清单缺失，位置视为未知: appid {}", app_id);
+    // 清单缺失（库未挂载 / 条目残留）时也不能回退到客户端目录
+    Some(ResolvedInstallLocation::Unverified)
+}
+
 /// 注册表安装位置的解析结果
 #[cfg(windows)]
+#[derive(Debug)]
 enum ResolvedInstallLocation {
     /// 可信的安装目录
     Verified(String),
@@ -1005,7 +1105,14 @@ fn resolve_install_location_from_registry(subkey: &RegKey) -> ResolvedInstallLoc
         }
     }
 
-    // 2) DisplayIcon / 3) UninstallString 推导
+    // 2) Steam 游戏专项：InstallLocation 缺失时按 appid 定位真实目录，
+    //    绝不让下面的通用回退把客户端根目录顶上来
+    let uninstall_string: String = subkey.get_value("UninstallString").unwrap_or_default();
+    if let Some(resolved) = resolve_steam_game_location(&uninstall_string) {
+        return resolved;
+    }
+
+    // 3) DisplayIcon / 4) UninstallString 推导
     for key in ["DisplayIcon", "UninstallString"] {
         let value: String = subkey.get_value(key).unwrap_or_default();
         if value.is_empty() {
@@ -2277,6 +2384,12 @@ fn maybe_push_app(
     if is_aggregate_directory(dir, exe_path) {
         return;
     }
+    // 平台客户端根目录（如 Steam：steam.exe 与 steamapps 清单目录并存）同理：
+    // 里面的游戏已由注册表逐个列出，客户端本体若再作为普通应用列出，
+    // 体积会把整个游戏库重复计入，迁移也会连带搬走全部游戏。
+    if is_platform_client_root(dir) {
+        return;
+    }
     let install_location = dir.to_string_lossy().to_string();
     let loc_key = normalize_path(&install_location);
     let exe_key = normalize_path(&exe_path.to_string_lossy());
@@ -2327,8 +2440,15 @@ fn maybe_push_app(
 /// 子目录去重：若 path_j 是 path_i 的子目录，移除 path_j
 /// 排序后线性扫描 O(n log n)，替代原双层循环 O(n²)
 #[cfg(windows)]
+/// 平台客户端根目录（如 Steam）：目录下同时有启动器 exe 和 steamapps 清单目录。
+/// 它的子目录里的游戏是独立应用，去重时不能被客户端条目按「子目录应用」吞掉。
+#[cfg(windows)]
+fn is_platform_client_root(dir: &Path) -> bool {
+    dir.join("steam.exe").is_file() && dir.join("steamapps").is_dir()
+}
+
+/// 按路径字典序排序，子目录必然紧跟在父目录后面
 fn dedup_subdirectory_apps(apps: &mut Vec<InstalledApp>) {
-    // 按路径字典序排序，子目录必然紧跟在父目录后面
     apps.sort_unstable_by(|a, b| {
         normalize_path(&a.install_location).cmp(&normalize_path(&b.install_location))
     });
@@ -2339,6 +2459,8 @@ fn dedup_subdirectory_apps(apps: &mut Vec<InstalledApp>) {
         .collect();
 
     let mut remove_set: HashSet<usize> = HashSet::new();
+    // 客户端根目录判定带磁盘 IO，同一父目录只判一次
+    let mut client_root_cache: HashMap<String, bool> = HashMap::new();
     for i in 0..paths.len() {
         if remove_set.contains(&i) {
             continue;
@@ -2347,7 +2469,13 @@ fn dedup_subdirectory_apps(apps: &mut Vec<InstalledApp>) {
             if paths[j].starts_with(&paths[i])
                 && paths[j].as_bytes().get(paths[i].len()) == Some(&b'\\')
             {
-                remove_set.insert(j);
+                // Steam 等平台客户端的子目录游戏是独立应用，客户端条目不吞并它们
+                let parent_is_client = *client_root_cache
+                    .entry(paths[i].clone())
+                    .or_insert_with(|| is_platform_client_root(Path::new(&apps[i].install_location)));
+                if !parent_is_client {
+                    remove_set.insert(j);
+                }
             } else if !paths[j].starts_with(&paths[i]) {
                 // 排序后该父目录下不会再有更多子目录
                 break;
@@ -2458,6 +2586,133 @@ pub fn check_process_locks(source_path: String) -> Result<ProcessLockResult, Str
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn test_dedup_keeps_steam_games_under_client_root() {
+        let root = std::env::temp_dir().join("viap_test_dedup_steam");
+        let game = root.join("steamapps").join("common").join("cs2");
+        let _ = fs::create_dir_all(&game);
+        let _ = fs::write(root.join("steam.exe"), b"MZ");
+        let steam_app = InstalledApp {
+            display_name: "Steam".to_string(),
+            install_location: root.to_string_lossy().to_string(),
+            display_icon: String::new(),
+            estimated_size: 0,
+            icon_base64: String::new(),
+            icon_url: String::new(),
+            registry_path: String::new(),
+            publisher: String::new(),
+        };
+        let game_app = InstalledApp {
+            display_name: "Counter-Strike 2".to_string(),
+            install_location: game.to_string_lossy().to_string(),
+            ..steam_app.clone()
+        };
+        // 客户端根目录不吞并子目录里的游戏
+        let mut apps = vec![steam_app.clone(), game_app];
+        dedup_subdirectory_apps(&mut apps);
+        assert_eq!(apps.len(), 2);
+
+        // 对照：普通父目录仍按原规则吞并子目录应用
+        let plain_root = std::env::temp_dir().join("viap_test_dedup_plain");
+        let child = plain_root.join("tool");
+        let _ = fs::create_dir_all(&child);
+        let parent_app = InstalledApp {
+            display_name: "parent".to_string(),
+            install_location: plain_root.to_string_lossy().to_string(),
+            ..steam_app.clone()
+        };
+        let child_app = InstalledApp {
+            display_name: "child".to_string(),
+            install_location: child.to_string_lossy().to_string(),
+            ..steam_app.clone()
+        };
+        let mut apps = vec![parent_app, child_app];
+        dedup_subdirectory_apps(&mut apps);
+        assert_eq!(apps.len(), 1);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&plain_root);
+    }
+
+    #[test]
+    fn test_tier3_skips_platform_client_root() {
+        let root = std::env::temp_dir().join("viap_test_tier3_client_root");
+        let _ = fs::create_dir_all(root.join("steamapps"));
+        let exe = root.join("steam.exe");
+        let _ = fs::write(&exe, b"MZ");
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        maybe_push_app(&root, &exe, &HashSet::new(), &mut seen, &mut out);
+        // 客户端根目录里的游戏由注册表列出，Tier 3 不得再把它当成普通应用
+        assert!(out.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_steam_app_id_from_uninstall_string() {
+        assert_eq!(
+            steam_app_id("\"F:\\\\games\\\\steam\\\\steam.exe\" steam://uninstall/730"),
+            Some("730")
+        );
+        assert_eq!(steam_app_id("\"C:\\\\App\\\\unins000.exe\" /SILENT"), None);
+        assert_eq!(steam_app_id("steam://uninstall/"), None);
+    }
+
+    #[test]
+    fn test_steam_game_resolves_real_dir_instead_of_client_root() {
+        let root = std::env::temp_dir().join("viap_test_steam_root");
+        let game_dir = root
+            .join("steamapps")
+            .join("common")
+            .join("Counter-Strike Global Offensive");
+        let _ = fs::create_dir_all(root.join("steamapps"));
+        let _ = fs::create_dir_all(&game_dir);
+        let _ = fs::write(
+            root.join("steamapps").join("appmanifest_730.acf"),
+            "\"AppState\"\n{\n\t\"installdir\"\t\t\"Counter-Strike Global Offensive\"\n}\n",
+        );
+        // 注册表里 InstallLocation 为空、UninstallString 指向客户端：必须解析到游戏目录而不是 root
+        let uninstall = format!("\"{}\" steam://uninstall/730", root.join("steam.exe").display());
+        match resolve_steam_game_location(&uninstall) {
+            Some(ResolvedInstallLocation::Verified(dir)) => {
+                assert_eq!(normalize_path(&dir), normalize_path(&game_dir.to_string_lossy()));
+            }
+            other => panic!("expected Verified game dir, got {:?}", other),
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_steam_game_without_manifest_is_unverified() {
+        let root = std::env::temp_dir().join("viap_test_steam_no_manifest");
+        let _ = fs::create_dir_all(root.join("steamapps"));
+        let uninstall = format!("\"{}\" steam://uninstall/999", root.join("steam.exe").display());
+        // 找不到清单时不能回退到客户端目录，位置应视为未知
+        assert!(matches!(
+            resolve_steam_game_location(&uninstall),
+            Some(ResolvedInstallLocation::Unverified)
+        ));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_steam_library_roots_include_vdf_paths() {
+        let root = std::env::temp_dir().join("viap_test_steam_vdf");
+        let _ = fs::create_dir_all(root.join("steamapps"));
+        let _ = fs::write(
+            root.join("steamapps").join("libraryfolders.vdf"),
+            "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\libs\\\\steam2\"\n\t}\n}\n",
+        );
+        let roots = steam_library_roots(&root);
+        let keys: Vec<String> = roots
+            .iter()
+            .map(|r| normalize_path(&r.to_string_lossy()))
+            .collect();
+        assert!(keys.contains(&normalize_path(&root.to_string_lossy())));
+        assert!(keys.contains(&normalize_path("D:\\libs\\steam2")));
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn test_validate_install_dir_rejects_lone_exe() {
