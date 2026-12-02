@@ -2,6 +2,11 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
+## v1.4.0
+
+- English or 简体中文 can be chosen in the installer; portable builds follow the Windows display language until you pick one.
+- The interface language can be switched anytime in Settings → Appearance, and Viap offers to restart right away so the change applies immediately.
+
 ## v1.3.4
 
 - Fixed overwrite confirmation deleting the original folder when the two paths differ only in letter case.
