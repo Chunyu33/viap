@@ -557,7 +557,7 @@ export default function AppList({
           value={driveFilter}
           onChange={setDriveFilter}
           options={driveOptions}
-          className="flex-1 min-w-[104px] max-w-[12%]"
+          className="flex-1 min-w-[104px] max-w-[20%]"
           disabled={operationsLocked}
         />
         {/* BLOCKED 应用显隐切换 + 刷新。

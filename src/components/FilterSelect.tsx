@@ -32,7 +32,7 @@ export default function FilterSelect<T extends string>({
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; width: number } | null>(null);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number; width: number; maxWidth: number } | null>(null);
 
   const selectedLabel = useMemo(() => {
     return options.find((item) => item.value === value)?.label ?? '';
@@ -48,6 +48,8 @@ export default function FilterSelect<T extends string>({
         top: rect.bottom + 6,
         left: rect.left,
         width: rect.width,
+        // 菜单可按内容伸展，但最多到窗口右缘（留 8px 边距），避免长文案溢出屏幕
+        maxWidth: Math.max(window.innerWidth - rect.left - 8, rect.width),
       });
     }
 
@@ -110,12 +112,16 @@ export default function FilterSelect<T extends string>({
       {open && menuPosition && createPortal(
         <div
           ref={menuRef}
-          className={`glass-popover absolute top-[calc(100%+6px)] left-0 z-50 overflow-hidden rounded-md bg-[var(--bg-modal)] shadow-[var(--shadow-md)] ring-1 ring-[var(--border-color)] ${menuClassName}`}
+          className={`glass-popover flex flex-col absolute top-[calc(100%+6px)] left-0 z-50 overflow-hidden rounded-md bg-[var(--bg-modal)] shadow-[var(--shadow-md)] ring-1 ring-[var(--border-color)] ${menuClassName}`}
           style={{
             position: 'fixed',
             top: menuPosition.top,
             left: menuPosition.left,
-            width: menuPosition.width,
+            /* 宽度不小于触发器，内容更长时按内容伸展（封顶见 maxWidth），
+               避免长文案（如「Other drives (D/E/F)」）在菜单里折成两行 */
+            minWidth: menuPosition.width,
+            width: 'max-content',
+            maxWidth: menuPosition.maxWidth,
             zIndex: 2000,
           }}
           role="listbox"
@@ -130,15 +136,15 @@ export default function FilterSelect<T extends string>({
                   onChange(option.value);
                   setOpen(false);
                 }}
-                className={`w-full h-8 px-3 text-left text-[12px] inline-flex items-center justify-between transition-colors ${selected
+                className={`w-full h-8 px-3 text-left text-[12px] inline-flex items-center justify-between gap-2 overflow-hidden transition-colors ${selected
                   ? 'text-[var(--color-primary)] bg-[var(--color-primary-light)]/70'
                   : 'text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                 }`}
                 role="option"
                 aria-selected={selected}
               >
-                <span>{option.label}</span>
-                {selected && <Check className="w-3.5 h-3.5" />}
+                <span className="truncate">{option.label}</span>
+                {selected && <Check className="w-3.5 h-3.5 flex-shrink-0" />}
               </button>
             );
           })}
