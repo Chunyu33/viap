@@ -74,7 +74,7 @@ html.glass[data-theme="dark"] {
   --bg-input: rgba(255, 255, 255, 0.075);
   --bg-toolbar: rgba(255, 255, 255, 0.04);
   /* 玻璃下标签栏轨道是 --bg-hover(0.085)，选中胶囊要明显更亮才是「浮起」的那一块 */
-  --bg-raised: rgba(255, 255, 255, 0.17);
+  --bg-raised: rgba(255, 255, 255, 0.2);
 
   /* 卡片内的底衬。它铺在同样半透明的卡片之上，两层 alpha 会相乘叠加：
      卡片 0.055 + 原值（详情面板 0.105 / 分组标题行 0.055）≈ 0.11～0.15，
@@ -132,7 +132,7 @@ html.glass[data-theme="light"] {
   --bg-hover: rgba(255, 255, 255, 0.86);
   --bg-input: rgba(255, 255, 255, 0.84);
   --bg-toolbar: rgba(255, 255, 255, 0.54);
-  --bg-raised: rgba(255, 255, 255, 0.96);
+  --bg-raised: rgba(255, 255, 255, 1);
 
   /* 同深色：卡片 0.6 + 底衬 0.18 ≈ 0.67，是一层淡淡的提亮而不是白块。
      这一档尤其重要 —— 原值 0.92 白叠在 0.6 的卡片上接近纯白，正是「实色块」的来源。 */
@@ -252,6 +252,34 @@ html.glass .glass-card {
 html.glass .glass-card.stats-card {
   background-color: var(--bg-content);
   background-image: linear-gradient(rgba(7, 193, 96, 0.12), rgba(7, 193, 96, 0.12));
+  /* 汇总卡叠了品牌色底，比无色卡片更「实」，玻璃下没有投影时会像一块贴上去的
+     色块，与下方分组卡片不协调。这里补回层次：外投影用玻璃注释里预留的
+     蓝灰轻量值（避免半透明卡片外圈发灰），内高光与按钮/输入框的玻璃语言一致。 */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+html.glass[data-theme="dark"] .glass-card.stats-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 4px 14px rgba(2, 6, 12, 0.4);
+}
+
+/* 顶栏选中胶囊：浅色玻璃下工具栏叠出来已接近白，胶囊「白上加白」靠底色分不出，
+   所以底色提到纯白拉开对比，投影换成紧贴胶囊的小扩散接触阴影 ——
+   大扩散软阴影（--shadow-sm 的 14px）在小胶囊上读不出来。深色同步加锐。 */
+html.glass .tab-pill[data-active] {
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.16),
+    0 3px 10px rgba(15, 23, 42, 0.1);
+}
+
+html.glass[data-theme="dark"] .tab-pill[data-active] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 1px 3px rgba(2, 6, 12, 0.45),
+    0 3px 10px rgba(2, 6, 12, 0.3);
 }
 
 /* 控件统一圆角：搜索框、下拉、按钮共用同一档。

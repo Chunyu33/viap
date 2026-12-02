@@ -179,15 +179,9 @@ function App() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className="flex items-center gap-1.5 h-7 px-3 rounded-md text-[12px] font-medium transition-all duration-200"
-                    style={isActive ? {
-                      // 选中态只用「浮起的胶囊 + 柔和投影」表达，不再叠加配色：
-                      // 底色取比轨道(--bg-hover)更亮的 --bg-raised，投影把它从凹槽里抬起来；
-                      // 文字回到正文色，避免绿色文字 + 绿色小圆点 + 胶囊三层强调同时抢注意力。
-                      color: 'var(--text-primary)',
-                      background: 'var(--bg-raised)',
-                      boxShadow: 'var(--shadow-sm)',
-                    } : {
+                    className={`tab-pill flex items-center gap-1.5 h-7 px-3 rounded-md text-[12px] font-medium transition-all duration-200`}
+                    data-active={isActive || undefined}
+                    style={isActive ? undefined : {
                       color: 'var(--text-secondary)',
                       background: 'transparent',
                     }}

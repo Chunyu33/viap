@@ -150,6 +150,16 @@
   background: var(--color-primary-light);
 }
 
+/* 顶栏导航胶囊选中态：只用「浮起的胶囊 + 柔和投影」表达，不叠加配色；
+   底色取比轨道(--bg-hover)更亮的 --bg-raised，文字回到正文色，
+   避免绿色文字 + 绿色小圆点 + 胶囊三层强调同时抢注意力。
+   玻璃模式的高对比底色与接触阴影见 glass.css 的 .tab-pill 规则。 */
+.tab-pill[data-active] {
+  color: var(--text-primary);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-sm);
+}
+
 .badge-success {
   background: var(--color-success-light);
   color: var(--color-success);
