@@ -2,6 +2,7 @@ import { uiText } from '../i18n';
 // 项目推介弹窗组件
 // 展示 LightC 和 BinlockX 两个关联项目的简介与下载信息
 
+import { openUrl } from '@tauri-apps/plugin-opener';
 import { Code2, Download, Globe } from 'lucide-react';
 import Modal from './Modal';
 import lightcIcon from '../assets/imgs/lightc.svg';
@@ -113,23 +114,24 @@ export default function ProjectPromoModal({ isOpen, onClose }: ProjectPromoModal
                   .map((link, index) => {
                     const Icon = LINK_ICONS[link.kind ?? 'download'] ?? Download;
                     return (
-                      <a
+                      /* WebView 里 <a target="_blank"> 默认不动作，外链必须走 opener 插件，
+                         与应用其他外链按钮（更新通知、便携版下载）同一写法 */
+                      <button
                         key={index}
-                        href={link.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-medium no-underline rounded px-3 py-1.5 transition-opacity duration-150"
+                        onClick={() => { openUrl(link.url).catch(() => undefined); }}
+                        className="inline-flex items-center gap-1.5 text-xs font-medium no-underline rounded px-3 py-1.5 transition-opacity duration-150 cursor-pointer border-none"
                         style={{
                           color: 'var(--text-primary)',
                           background: 'var(--bg-toolbar)',
                           border: '1px solid var(--border-color)',
+                          fontFamily: 'inherit',
                         }}
                         onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.opacity = '0.7'; }}
                         onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.opacity = '1'; }}
                       >
                         <Icon className="w-3 h-3" />
                         {link.label}
-                      </a>
+                      </button>
                     );
                   })}
                 {proj.links.every((link) => !link.url) && (

@@ -1,4 +1,4 @@
-import { uiText, uiLocale, type AppLanguage } from '../i18n';
+﻿import { uiText, uiLocale, type AppLanguage } from '../i18n';
 // 设置页面 — 桌面工具风格
 // 克制配色，紧凑布局
 
@@ -196,15 +196,13 @@ function FeedbackModal({ isOpen, onClose, email, copiedLabel, onCopy }: {
       <div style={rowStyle}>
         <span style={labelStyle}>🔗 GitHub Issues</span>
         <div className="flex items-center gap-2">
-          <a
-            href={ISSUES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1 text-[11px] no-underline transition-colors cursor-pointer"
-            style={{ color: 'var(--text-secondary)' }}
+          <button
+            onClick={() => { openUrl(ISSUES_URL).catch(() => undefined); }}
+            className="flex items-center gap-1 text-[11px] no-underline transition-colors cursor-pointer border-none bg-transparent"
+            style={{ color: 'var(--text-secondary)', fontFamily: 'inherit' }}
           >
             {uiText("打开")} <ExternalLink className="w-3 h-3" />
-          </a>
+          </button>
           <span style={{ color: 'var(--border-color)', fontSize: '11px' }}>|</span>
           <button
             onClick={() => onCopy(ISSUES_URL, 'issues')}
@@ -998,10 +996,11 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
           <SectionHeader label={uiText("关于")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             {/* Viap 官网 — 整行可点，右侧保留版本号并补一个外链图标，与下方 GitHub / 更新日志一致 */}
-            <a href="https://viap.evan666.cc/" target="_blank" rel="noopener noreferrer"
+            {/* WebView 里 <a target="_blank"> 不会打开任何东西，外链一律走 opener 插件（见 ProjectPromoModal 同款修复） */}
+            <button onClick={() => { openUrl('https://viap.evan666.cc/').catch(() => undefined); }}
               title={uiText("前往 Viap 官网")}
-              className="setting-item no-underline"
-              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer' }}>
+              className="setting-item no-underline w-full cursor-pointer border-none bg-transparent text-left"
+              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', fontFamily: 'inherit' }}>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded flex items-center justify-center overflow-hidden">
                   <img src={AppIconSvg} alt="" className="w-8 h-8" />
@@ -1015,11 +1014,11 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <span className="badge badge-primary">v{appVersion}</span>
                 <ExternalLink className="w-3 h-3" style={{ color: 'var(--text-tertiary)' }} />
               </div>
-            </a>
+            </button>
             {/* GitHub */}
-            <a href="https://github.com/Chunyu33/viap" target="_blank" rel="noopener noreferrer"
-              className="setting-item no-underline"
-              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer' }}>
+            <button onClick={() => { openUrl('https://github.com/Chunyu33/viap').catch(() => undefined); }}
+              className="setting-item no-underline w-full cursor-pointer border-none bg-transparent text-left"
+              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', fontFamily: 'inherit' }}>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <Github className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
@@ -1030,11 +1029,11 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>Chunyu33</span>
                 <ExternalLink className="w-3 h-3" style={{ color: 'var(--text-tertiary)' }} />
               </div>
-            </a>
+            </button>
             {/* 更新日志 */}
-            <a href="https://github.com/Chunyu33/viap/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer"
-              className="setting-item no-underline"
-              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer' }}>
+            <button onClick={() => { openUrl('https://github.com/Chunyu33/viap/blob/main/CHANGELOG.md').catch(() => undefined); }}
+              className="setting-item no-underline w-full cursor-pointer border-none bg-transparent text-left"
+              style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', fontFamily: 'inherit' }}>
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
                   <BookOpen className="w-4 h-4" style={{ color: 'var(--text-tertiary)' }} />
@@ -1045,7 +1044,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                 <span className="text-[12px]" style={{ color: 'var(--text-tertiary)' }}>CHANGELOG.md</span>
                 <ExternalLink className="w-3 h-3" style={{ color: 'var(--text-tertiary)' }} />
               </div>
-            </a>
+            </button>
             {/* B站/抖音同名 */}
             <div className="setting-item"
               style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-color)' }}>
