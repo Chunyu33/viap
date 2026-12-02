@@ -6,6 +6,8 @@
 
 - English or 简体中文 can be chosen in the installer; portable builds follow the Windows display language until you pick one.
 - The interface language can be switched anytime in Settings → Appearance, and Viap offers to restart right away so the change applies immediately.
+- Steam games now show their own folders and sizes instead of the whole Steam library, and migrating one game no longer drags the entire library along.
+- Other fixes: external links on the Settings page and in its dialogs now open correctly, long filter entries no longer wrap in dropdown menus, and the selected tab is easier to tell apart in glass mode.
 
 ## v1.3.4
 
