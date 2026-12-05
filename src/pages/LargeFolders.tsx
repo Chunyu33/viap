@@ -285,9 +285,10 @@ function FolderRow({
         </span>
       </div>
 
-      {/* size */}
+      {/* size —— 已迁移（junction）条目显示真实数据体积：徽标与目标路径已标明数据在目标盘，
+          这里展示的是「这次迁移释放了多少」，不再用 -- 掩盖 */}
       <span className="text-[11px] tabular-nums flex-shrink-0 w-20 text-right" style={{ color: 'var(--text-secondary)' }}>
-        {notFound ? '--' : folder.is_junction ? '--' : formatSize(folder.size)}
+        {notFound ? '--' : formatSize(folder.size)}
       </span>
 
       {/* actions — 容器统一阻止冒泡：整行现在点一下就切换勾选，点按钮时不能被连带选中 */}
