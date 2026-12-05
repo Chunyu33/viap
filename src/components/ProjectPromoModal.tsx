@@ -1,12 +1,13 @@
 import { uiText } from '../i18n';
 // 项目推介弹窗组件
-// 展示 LightC 和 BinlockX 两个关联项目的简介与下载信息
+// 展示 LightC、BinlockX、NanoStat 三个关联项目的简介与下载信息
 
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { Code2, Download, Globe } from 'lucide-react';
 import Modal from './Modal';
 import lightcIcon from '../assets/imgs/lightc.svg';
 import binlockxIcon from '../assets/imgs/binlockx.svg';
+import nanostatIcon from '../assets/imgs/nanostat.svg';
 
 interface ProjectPromoModalProps {
   isOpen: boolean;
@@ -56,6 +57,18 @@ const projects: ProjectInfo[] = [
     links: [
       { label: uiText("官网"), url: 'https://binlockx.evan666.cc/', kind: 'website' },
       { label: uiText("网盘下载"), url: 'https://pan.quark.cn/s/4243a5142b29', kind: 'download' },
+    ],
+  },
+  {
+    name: 'NanoStat',
+    summary:
+      uiText("一款轻量级、专注 Windows 硬件状态监控的工具。实时监测处理器、显卡、内存、存储设备和网络的占用、温度、频率与读写速率，硬件状态一目了然；支持游戏内悬浮监控和一键释放内存，电脑卡顿时可即时回收可用内存。"),
+    icon: <img src={nanostatIcon} className="w-5 h-5 project-promo-icon" alt="NanoStat" />,
+    iconColor: '#3B82F6',
+    // 官网/网盘链接由作者提供（2026-12）；链接留空时过滤器会跳过并展示「即将上线，敬请期待」
+    links: [
+      { label: uiText("官网"), url: 'https://nanostat.evan666.cc/', kind: 'website' },
+      { label: uiText("网盘下载"), url: 'https://pan.quark.cn/s/6587438bd702', kind: 'download' },
     ],
   },
 ];

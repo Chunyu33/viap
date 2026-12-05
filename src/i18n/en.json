@@ -176,6 +176,7 @@
   "官网": "Website",
   "网盘下载": "Cloud download",
   "一款轻量级，专注本地文件隐私、安全的工具。支持高强度文件加密，即使电脑被他人访问也无法打开你的私密文件。内置隐私空间功能，文件放入后自动隐藏并加密；支持彻底粉碎敏感文件，粉碎后无法恢复。适合保护重要文档、私人照片和工作资料。": "A local privacy tool for encrypting files. Its private vault automatically hides and encrypts files you add. Its shredder permanently erases sensitive documents, photos, and work files.",
+  "一款轻量级、专注 Windows 硬件状态监控的工具。实时监测处理器、显卡、内存、存储设备和网络的占用、温度、频率与读写速率，硬件状态一目了然；支持游戏内悬浮监控和一键释放内存，电脑卡顿时可即时回收可用内存。": "A lightweight Windows hardware monitor. It tracks usage, temperature, frequency, and read/write speeds for the CPU, GPU, memory, drives, and network in real time, with an in-game overlay and one-click memory release to reclaim RAM when the PC slows down.",
   "更多实用工具": "More tools",
   "即将上线，敬请期待": "Coming soon",
   "以上同为我维护的工具，欢迎试试看": "These tools are also maintained by the author of Viap.",
