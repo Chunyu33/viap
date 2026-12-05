@@ -1,4 +1,4 @@
-﻿import { uiText, uiLocale, type AppLanguage } from '../i18n';
+import { uiText, uiLocale, type AppLanguage } from '../i18n';
 // 设置页面 — 桌面工具风格
 // 克制配色，紧凑布局
 
@@ -16,7 +16,7 @@ import {
   AppWindow, Loader2, Sun, Moon, Monitor, Database,
   Github, ExternalLink, BookOpen, Heart, Rocket,
   Video, Users, MessageSquare, Activity,
-  ShieldCheck, FileCog, DatabaseBackup, Sparkles,
+  ShieldCheck, FileCog, DatabaseBackup, Sparkles, Languages,
 } from 'lucide-react';
 import { useThemeContext } from '../App';
 import type { ThemeMode } from '../hooks/useTheme';
@@ -509,9 +509,15 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
           <SectionHeader label={uiText("外观")} />
           <div className="rounded border glass-card" style={{ borderColor: 'var(--border-color)' }}>
             <div className="setting-item" style={{ padding: '10px 14px' }}>
-              <div className="flex-1">
-                <label className="setting-label">{uiText("界面语言")}</label>
-                <p className="setting-desc">{uiText("下次打开 Viap 时生效")}</p>
+              {/* 与其他设置行统一的三段式结构：左侧图标块 + 标题/描述 + 右侧控件 */}
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded flex items-center justify-center" style={{ background: 'var(--bg-row-hover)' }}>
+                  <Languages className="w-4 h-4" style={{ color: 'var(--color-primary)' }} />
+                </div>
+                <div>
+                  <label className="setting-label">{uiText("界面语言")}</label>
+                  <p className="setting-desc">{uiText("下次打开 Viap 时生效")}</p>
+                </div>
               </div>
               <FilterSelect
                 className="w-[130px]"
