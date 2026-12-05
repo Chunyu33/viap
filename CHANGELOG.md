@@ -2,6 +2,12 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
+## v1.4.1
+
+- NanoStat joins the More tools dialog: hardware monitoring with one-click memory release.
+- Migrated items in the migration list now show their actual data size.
+- The appearance rows in Settings now share a consistent look.
+
 ## v1.4.0
 
 - English or 简体中文 can be chosen in the installer; portable builds follow the Windows display language until you pick one.
