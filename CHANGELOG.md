@@ -7,7 +7,7 @@
 - Fixed desktop, downloads, documents, and other user folders showing English names after migration; previously migrated folders recover on the next launch.
 - Broken records in Migration History now use an Actions menu to migrate again or delete the record.
 - Force removal is more complete: locked files and their folders are deleted after the next restart; leftover scan covers updater folders, Store app data, shortcuts, startup entries, services, drivers, and scheduled tasks, all selectable for cleanup.
-- Leftover cleanup follows the Recycle Bin setting and no longer freezes the window on large folders; the uninstall report and leftover scan dialogs follow the liquid glass appearance with a clearer layout and a scanning animation.
+- Leftover cleanup follows the Recycle Bin setting without freezing on large folders; the report and scan dialogs follow the liquid glass look with a loading animation, and the update prompt now shows only the new version with a changelog link.
 
 ## v1.4.1
 

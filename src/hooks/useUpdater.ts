@@ -10,6 +10,8 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 export const PORTABLE_UPDATE_URL = 'https://github.com/Chunyu33/viap/releases/latest';
 // 便携版不接入自动更新，额外提供固定网盘入口作为手动下载渠道。
 export const PORTABLE_CLOUD_UPDATE_URL = 'https://pan.quark.cn/s/4761ee4ba698';
+// 更新弹窗不再展开大段发布日志，统一外链到仓库 CHANGELOG。
+export const CHANGELOG_URL = 'https://github.com/Chunyu33/viap/blob/main/CHANGELOG.md';
 
 export type UpdateStatus =
   | 'idle'
@@ -22,8 +24,6 @@ export type UpdateStatus =
 
 export interface UpdateInfo {
   version: string;
-  notes: string;
-  pubDate: string;
 }
 
 /** 便携版更新检查结果，字段名与后端 PortableUpdateCheck 保持一致 */
@@ -85,8 +85,6 @@ export function useUpdater() {
         updateRef.current = update;
         setUpdateInfo({
           version: update.version,
-          notes: update.body ?? '',
-          pubDate: update.date ?? '',
         });
         setStatus('available');
         return update;

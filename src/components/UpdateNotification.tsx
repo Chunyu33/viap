@@ -9,9 +9,9 @@ import { uiText } from '../i18n';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { ArrowDownToLine, ArrowRight, HardDriveDownload, Loader2, X } from 'lucide-react';
+import { ArrowDownToLine, ArrowRight, ExternalLink, HardDriveDownload, Loader2, X } from 'lucide-react';
 import Modal from './Modal';
-import { PORTABLE_CLOUD_UPDATE_URL, PORTABLE_UPDATE_URL, useUpdater } from '../hooks/useUpdater';
+import { CHANGELOG_URL, PORTABLE_CLOUD_UPDATE_URL, PORTABLE_UPDATE_URL, useUpdater } from '../hooks/useUpdater';
 
 /** 弹窗当前展示的形态 */
 type UpdateView = 'portable' | 'available' | 'downloading' | 'installing';
@@ -23,7 +23,6 @@ type UpdateView = 'portable' | 'available' | 'downloading' | 'installing';
 interface ShownContent {
   view: UpdateView;
   version: string;
-  notes: string;
   progress: number;
 }
 
@@ -57,17 +56,20 @@ function UpdateHeader({ icon, title, onClose }: { icon: ReactNode; title: string
   );
 }
 
-/** 更新说明通常是整段 CHANGELOG，限高滚动，避免把弹窗撑到屏幕外。
- *  底色用 --bg-inset 而不是 --bg-panel-block：后者在普通模式下等于 --bg-row，
- *  与弹窗面板同色、整块会看不见；--bg-inset 在两种外观下都有可辨的层次。 */
-function ReleaseNotes({ notes }: { notes: string }) {
-  if (!notes.trim()) return null;
+/** 更新弹窗只提示"发现新版本"，不再内嵌大段发布日志，统一外链到 GitHub CHANGELOG */
+function ChangelogLink() {
   return (
-    <div
-      className="rounded-lg px-3 py-2.5 text-[12px] leading-relaxed whitespace-pre-wrap overflow-y-auto"
-      style={{ background: 'var(--bg-inset)', color: 'var(--text-secondary)', maxHeight: 240 }}
-    >
-      {notes}
+    <div className="flex items-center justify-between gap-2 rounded-lg px-3 py-2.5" style={{ background: 'var(--bg-inset)' }}>
+      <span className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>{uiText("更新日志")}</span>
+      <button
+        type="button"
+        onClick={() => { openUrl(CHANGELOG_URL).catch(() => undefined); }}
+        className="text-[12px] font-medium inline-flex items-center gap-1 hover:underline"
+        style={{ color: 'var(--color-primary)' }}
+      >
+        {uiText("在 GitHub 查看")}
+        <ExternalLink className="w-3.5 h-3.5" />
+      </button>
     </div>
   );
 }
@@ -134,12 +136,11 @@ export default function UpdateNotification() {
     view = 'installing';
   }
 
-  const shown = useRef<ShownContent>({ view: 'available', version: '', notes: '', progress: 0 });
+  const shown = useRef<ShownContent>({ view: 'available', version: '', progress: 0 });
   if (view) {
     shown.current = {
       view,
       version: updateInfo?.version ?? '',
-      notes: updateInfo?.notes ?? '',
       progress: downloadProgress,
     };
   }
@@ -166,9 +167,12 @@ export default function UpdateNotification() {
   );
 
   const body = isPortableView ? (
-    <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
-      {uiText("便携版不提供自动更新。请手动下载 v")}{portableLatest} {uiText("覆盖当前程序，数据目录会保留。")}
-    </p>
+    <div className="space-y-2.5">
+      <p className="text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+        {uiText("便携版不提供自动更新。请手动下载 v")}{portableLatest} {uiText("覆盖当前程序，数据目录会保留。")}
+      </p>
+      <ChangelogLink />
+    </div>
   ) : isAvailable ? (
     <div className="space-y-2.5">
       <div className="flex items-center gap-2 text-[12px]">
@@ -179,7 +183,7 @@ export default function UpdateNotification() {
           v{content.version}
         </span>
       </div>
-      <ReleaseNotes notes={content.notes} />
+      <ChangelogLink />
     </div>
   ) : isDownloading ? (
     <DownloadProgress percent={content.progress} />

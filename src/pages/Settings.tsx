@@ -946,7 +946,7 @@ export default function Settings({ visible: _visible }: { visible: boolean }) {
                     ? uiText("便携版不自动更新，请手动下载最新版本")
                     : isPortable === null
                       ? uiText("正在确认当前发行模式")
-                    : <>{uiText("当前版本：v")}{appVersion}{updateStatus === 'available' && updateInfo?.notes && ` — ${updateInfo.notes}`}</>}
+                    : <>{uiText("当前版本：v")}{appVersion}</>}
                 </p>
               </div>
               <div className="flex items-center gap-1.5 flex-shrink-0">
