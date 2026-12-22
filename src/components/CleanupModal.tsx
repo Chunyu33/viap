@@ -7,15 +7,30 @@ import { AlertTriangle, Check, LoaderCircle, ScanSearch, Server, Trash2, X } fro
 import Modal from './Modal';
 import { AppProcessInfo, LeftoverItem, SystemTrace } from '../types';
 
-/** 残留类型展示名：后端用稳定标识（Folder/File/Registry），本地化放在展示层 */
+/** 残留类型展示名：后端用稳定标识（Folder/File/Registry/RegistryValue/Service/Driver/Task），本地化放在展示层 */
 const LEFTOVER_TYPE_LABELS: Record<string, string> = {
   Folder: uiText("文件夹"),
   File: uiText("文件"),
   Registry: uiText("注册表"),
+  RegistryValue: uiText("启动项"),
+  Service: uiText("服务"),
+  Driver: uiText("驱动"),
+  Task: uiText("计划任务"),
 };
 
 function formatLeftoverType(itemType: string): string {
   return LEFTOVER_TYPE_LABELS[itemType] ?? itemType;
+}
+
+/** 把清理标识转换成可读路径：痕迹标识只显示名称，注册表值用箭头分隔键与值名 */
+function formatLeftoverPath(path: string): string {
+  if (path.startsWith('viap-trace://')) {
+    const rest = path.slice('viap-trace://'.length);
+    const slash = rest.indexOf('/');
+    return slash >= 0 ? rest.slice(slash + 1) : path;
+  }
+  const valueSeparator = path.indexOf('::');
+  return valueSeparator > 0 ? `${path.slice(0, valueSeparator)} → ${path.slice(valueSeparator + 2)}` : path;
 }
 
 interface CleanupModalProps {
@@ -56,6 +71,11 @@ export default function CleanupModal({
   systemTraces = [],
 }: CleanupModalProps) {
   const selectedCount = useMemo(() => items.filter((item) => item.selected).length, [items]);
+  // 已进入清理列表的强证据痕迹无需重复展示提示；剩余未进入列表的痕迹仍提示手动处理
+  const hintTraces = useMemo(() => {
+    const itemPaths = new Set(items.map((item) => item.path));
+    return systemTraces.filter((trace) => !itemPaths.has(`viap-trace://${trace.kind}/${trace.name}`));
+  }, [items, systemTraces]);
 
   return (
     <Modal
@@ -116,15 +136,15 @@ export default function CleanupModal({
             </div>
           )}
 
-          {/* 系统痕迹：服务/驱动/计划任务删不掉也不该由工具删，如实告知用户 */}
-          {systemTraces.length > 0 && (
+          {/* 系统痕迹：强证据项已在下方清理列表里可勾选；这里只提示仍无法自动处理的项 */}
+          {hintTraces.length > 0 && (
             <div className="mx-5 mt-3 rounded-lg px-3 py-2.5" style={{ background: 'var(--bg-panel-block)' }}>
               <p className="text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
                 <Server className="w-3.5 h-3.5 inline mr-1" />
-                {uiText("检测到")} {systemTraces.length} {uiText("项系统痕迹（需手动处理）")}
+                {uiText("检测到")} {hintTraces.length} {uiText("项系统痕迹（需手动处理）")}
               </p>
               <div className="mt-1 max-h-[72px] overflow-y-auto text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-                {systemTraces.map((trace) => (
+                {hintTraces.map((trace) => (
                   <div key={`${trace.kind}-${trace.name}`} className="break-all">
                     · [{trace.kind === 'service' ? uiText("服务") : trace.kind === 'driver' ? uiText("驱动") : uiText("计划任务")}] {trace.name}
                   </div>
@@ -249,9 +269,9 @@ export default function CleanupModal({
                 <p
                   className="mt-1 truncate"
                   style={{ color: 'var(--text-primary)', fontSize: '12px' }}
-                  title={item.path}
+                  title={formatLeftoverPath(item.path)}
                 >
-                  {item.path}
+                  {formatLeftoverPath(item.path)}
                 </p>
               </div>
             </label>

@@ -267,7 +267,10 @@ fn standard_locations() -> Vec<(&'static str, PathBuf)> {
     if let Ok(profile) = std::env::var("USERPROFILE") {
         locations.push(("AppData\\LocalLow", PathBuf::from(profile).join(r"AppData\LocalLow")));
     }
-    locations.push(("ProgramData", PathBuf::from(r"C:\ProgramData")));
+    locations.push((
+        "ProgramData",
+        PathBuf::from(std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string())),
+    ));
 
     locations
 }

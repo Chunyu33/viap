@@ -105,7 +105,7 @@ fn normalize_match_text(raw: &str) -> String {
 }
 
 #[cfg(windows)]
-fn normalize_windows_path(raw: &str) -> String {
+pub(crate) fn normalize_windows_path(raw: &str) -> String {
     normalize_match_text(raw).replace('/', r"\")
 }
 
@@ -216,7 +216,12 @@ fn contains_ascii_keyword_with_boundary(text: &str, keyword: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn is_safe_registry_cleanup_target(hkey: HKEY, sub_path: &str, keywords: &[String]) -> bool {
+fn is_safe_registry_cleanup_target(
+    hkey: HKEY,
+    sub_path: &str,
+    keywords: &[String],
+    install_location: Option<&str>,
+) -> bool {
     let normalized = sub_path.trim().trim_matches('\\').to_lowercase();
     if normalized.is_empty() || normalized == "software" {
         return false;
@@ -246,11 +251,67 @@ fn is_safe_registry_cleanup_target(hkey: HKEY, sub_path: &str, keywords: &[Strin
         return true;
     }
 
-    if keywords.is_empty() {
-        return false;
+    if !keywords.is_empty() && registry_key_belongs_to_app(&key, &normalized, keywords) {
+        return true;
     }
 
-    registry_key_belongs_to_app(&key, &normalized, keywords)
+    // 应用注册项（App Paths / CLSID / 文件关联）的键名往往不含应用名，
+    // 用“键值是否指向安装目录”作为归属证据，避免误删其他应用的同名注册项。
+    install_location
+        .map(|location| registry_key_points_to_location(&key, location))
+        .unwrap_or(false)
+}
+
+/// 判断安装目录是否足够具体（不能是盘符根或一级浅层目录）
+#[cfg(windows)]
+fn is_specific_install_location(install_location: &str) -> bool {
+    let path = Path::new(install_location.trim());
+    if !path.is_absolute() {
+        return false;
+    }
+    path.parent()
+        .and_then(|parent| parent.parent())
+        .is_some()
+}
+
+/// 注册表键（自身及两层子键）的值中是否有路径落在安装目录内
+#[cfg(windows)]
+fn registry_key_points_to_location(key: &RegKey, install_location: &str) -> bool {
+    if !is_specific_install_location(install_location) {
+        return false;
+    }
+    let normalized_location = normalize_windows_path(install_location)
+        .trim_end_matches('\\')
+        .to_string();
+    scan_key_values_for_path(key, &normalized_location, 2)
+}
+
+#[cfg(windows)]
+fn scan_key_values_for_path(key: &RegKey, normalized_location: &str, depth: u8) -> bool {
+    for (value_name, _) in key.enum_values().filter_map(|value| value.ok()) {
+        let Ok(text) = key.get_value::<String, _>(&value_name) else {
+            continue;
+        };
+        let expanded = expand_windows_environment_variables(&text);
+        let normalized = normalize_windows_path(&expanded);
+        if normalized == normalized_location
+            || normalized.starts_with(&format!("{}\\", normalized_location))
+            || normalized.contains(&format!("{}\\", normalized_location))
+        {
+            return true;
+        }
+    }
+    if depth == 0 {
+        return false;
+    }
+    for child_name in key.enum_keys().filter_map(|name| name.ok()) {
+        if let Ok(child) = key.open_subkey_with_flags(&child_name, KEY_READ) {
+            if scan_key_values_for_path(&child, normalized_location, depth - 1) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(windows)]
@@ -888,6 +949,46 @@ struct ForceRemoveOutcome {
     scheduled_for_reboot: Vec<String>,
 }
 
+/// 判断用户勾选的顶层项是否覆盖安装目录当前全部内容。
+///
+/// 全覆盖时按“整体删除安装目录”处理：目录内只要有被占用文件，整棵目录树
+/// 都会进入重启后删除，并且注册表同步清理；否则目录删不掉却把注册表留着，
+/// 会留下“已安装但卸载器已消失”的半成品状态。
+#[cfg(windows)]
+fn selection_covers_install_dir(
+    install_path: &Path,
+    selected_targets: &[PathBuf],
+) -> Result<bool, String> {
+    let entries = fs::read_dir(install_path).map_err(|e| crate::localized_format!(
+        "读取安装目录失败 {}: {}",
+        "Could not read installation folder {}: {}", install_path.display(), e
+    ))?;
+    let mut top_level: HashSet<String> = HashSet::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| crate::localized_format!(
+            "读取安装目录条目失败 {}: {}",
+            "Could not read an installation folder entry in {}: {}", install_path.display(), e
+        ))?;
+        top_level.insert(
+            normalize_windows_path(&entry.path().to_string_lossy())
+                .trim_end_matches('\\')
+                .to_string(),
+        );
+    }
+    if top_level.is_empty() {
+        return Ok(false);
+    }
+    let selected: HashSet<String> = selected_targets
+        .iter()
+        .map(|path| {
+            normalize_windows_path(&path.to_string_lossy())
+                .trim_end_matches('\\')
+                .to_string()
+        })
+        .collect();
+    Ok(top_level == selected)
+}
+
 #[cfg(windows)]
 fn execute_force_remove(
     input: &UninstallInput,
@@ -956,13 +1057,19 @@ fn execute_force_remove(
                     install_location = read_install_location_with_fallback(&subkey);
                 }
 
-                // 记录匹配项，使用应用信息构建安全关键词后统一删除。
+                // 记录匹配项，后续统一做安全检查后删除（不能只删第一条：
+                // 同一应用可能同时存在 32/64 位或 HKCU/HKLM 多份卸载登记项）
                 let full_path = format!(r"{}\{}", root, subkey_name);
                 registry_targets.push((hkey, full_path));
-                break; // 找到匹配项，退出内层循环
+                break; // 找到当前根下的匹配项，退出内层循环
             }
         }
     }
+
+    let mut application_removed = install_location
+        .as_deref()
+        .map(|location| !Path::new(location).exists())
+        .unwrap_or(true);
 
     // 删除安装目录（多重安全检查）
     if let Some(ref loc) = install_location {
@@ -976,52 +1083,63 @@ fn execute_force_remove(
                 input.registry_path.as_deref(),
             )?;
 
-            let delete_targets = resolve_force_delete_targets(install_path, input.selected_paths.as_ref())?;
-            for path in delete_targets {
-                if !path.exists() {
-                    continue;
-                }
-                // 先量体积再删除：删除后就没法统计本次释放了多少空间
-                let size = path_size_bytes(&path);
-                match delete_path_with_policy(&path, use_recycle_bin)? {
-                    DeleteOutcome::Deleted => freed_bytes += size,
-                    DeleteOutcome::ScheduledOnReboot => {
-                        scheduled_for_reboot.push(path.to_string_lossy().to_string())
-                    }
-                }
-                deleted_files = true;
-            }
+            let selected_targets = match input.selected_paths.as_ref() {
+                Some(paths) => Some(resolve_force_delete_targets(install_path, Some(paths))?),
+                None => None,
+            };
+            let full_removal = match selected_targets.as_ref() {
+                None => true,
+                Some(targets) => selection_covers_install_dir(install_path, targets)?,
+            };
 
-            // 用户全选顶层项目后，顺手删除空的安装根目录，避免留下空壳目录。
-            if input.selected_paths.is_some()
-                && install_path.is_dir()
-                && is_directory_empty(install_path)
-            {
+            if full_removal {
+                let size = path_size_bytes(install_path);
                 match delete_path_with_policy(install_path, use_recycle_bin)? {
-                    DeleteOutcome::Deleted => {}
+                    DeleteOutcome::Deleted => {
+                        freed_bytes += size;
+                        application_removed = true;
+                    }
                     DeleteOutcome::ScheduledOnReboot => {
-                        scheduled_for_reboot.push(install_path.to_string_lossy().to_string())
+                        scheduled_for_reboot.push(install_path.to_string_lossy().to_string());
+                        // 整目录（含被占用项）已登记重启后删除，视为卸载动作完整：
+                        // 同步清理注册表，避免重启后残留空壳卸载项卡在应用列表里
+                        application_removed = true;
                     }
                 }
                 deleted_files = true;
+            } else if let Some(targets) = selected_targets {
+                // 部分勾选：只删所选顶层项，保留注册表与应用可识别性
+                for path in targets {
+                    if !path.exists() {
+                        continue;
+                    }
+                    // 先量体积再删除：删除后就没法统计本次释放了多少空间
+                    let size = path_size_bytes(&path);
+                    match delete_path_with_policy(&path, use_recycle_bin)? {
+                        DeleteOutcome::Deleted => freed_bytes += size,
+                        DeleteOutcome::ScheduledOnReboot => {
+                            scheduled_for_reboot.push(path.to_string_lossy().to_string())
+                        }
+                    }
+                    deleted_files = true;
+                }
+                application_removed = !install_path.exists();
             }
         }
     }
 
-    let application_removed = install_location
-        .as_deref()
-        .map(|location| !Path::new(location).exists())
-        .unwrap_or(true);
-
-    // 仅在安装目录已完整移除时删除卸载注册表项，部分勾选删除仍保留应用可识别性。
+    // 仅在安装目录已完整移除（或整目录已安排重启后删除）时删除卸载注册表项，
+    // 部分勾选删除仍保留应用可识别性。
     if application_removed {
         let cleanup_keywords = build_keywords(app_id, None, install_location.as_deref());
-        for (hkey, sub_path) in registry_targets {
-            if deleted_registry {
-                break;
-            }
-            if is_safe_registry_cleanup_target(hkey, &sub_path, &cleanup_keywords) {
-                deleted_registry = delete_registry_key_robust(hkey, &sub_path);
+        for (hkey, sub_path) in &registry_targets {
+            if is_safe_registry_cleanup_target(
+                *hkey,
+                sub_path,
+                &cleanup_keywords,
+                install_location.as_deref(),
+            ) {
+                deleted_registry |= delete_registry_key_robust(*hkey, sub_path);
             }
         }
     }
@@ -1041,6 +1159,16 @@ fn execute_force_remove(
         freed_bytes,
         scheduled_for_reboot,
     })
+}
+
+/// 删除目标必须位于盘符根以下至少两层（拒绝盘符根与 C:\Foo 这类直接子目录）。
+/// 纯路径判断，便于单测覆盖。
+#[cfg(windows)]
+fn has_safe_deletion_depth(target: &Path) -> bool {
+    target
+        .parent()
+        .and_then(|parent| parent.parent())
+        .is_some()
 }
 
 /// 删除目标安全校验：确保不会误删无关目录
@@ -1066,13 +1194,12 @@ fn validate_deletion_target(
         ));
     }
 
-    // 第 2 层：路径深度检测，拒绝盘符根或浅层目录
-    // 至少需要 3 级深度（例如 C:\Users\xxx\AppName），防止误删 C:\Users\xxx\AppData
-    let depth = target.components().count();
-    if depth < 3 {
-        return Err(crate::localized_format!("拒绝删除顶层/浅层目录 (深度={}): {}。至少需要 3 级路径深度。",
-                "Refusing to delete a top-level folder (depth {}): {}. The path must be at least three levels deep.",
-            depth,
+    // 第 2 层：路径深度检测，拒绝盘符根及其直接子目录（如 C:\Foo）。
+    // 至少需要两级目录深度（例如 C:\Users\xxx\AppName）。
+    if !has_safe_deletion_depth(target) {
+        return Err(crate::localized_format!(
+            "拒绝删除盘符根或直接位于盘符根下的目录: {}。至少需要两级目录深度。",
+            "Refusing to delete a drive root or a folder directly under it: {}. The path must be at least two folders deep.",
             target.display()
         ));
     }
@@ -1256,13 +1383,6 @@ fn path_size_bytes(path: &Path) -> u64 {
     }
 }
 
-#[cfg(windows)]
-fn is_directory_empty(path: &Path) -> bool {
-    std::fs::read_dir(path)
-        .map(|mut entries| entries.next().is_none())
-        .unwrap_or(false)
-}
-
 /// 强力卸载入口
 /// 1) 解析并执行卸载命令（等待卸载进程退出）
 /// 2) 返回成功后由前端手动确认是否触发残留扫描
@@ -1414,6 +1534,8 @@ pub fn execute_cleanup(
     items: Vec<String>,
     app_name: Option<String>,
     publisher: Option<String>,
+    install_location: Option<String>,
+    use_recycle_bin: Option<bool>,
 ) -> Result<CleanupResult, String> {
     #[cfg(windows)]
     {
@@ -1422,6 +1544,11 @@ pub fn execute_cleanup(
             publisher.as_deref(),
             None,
         );
+        let install_location = install_location
+            .map(|value| sanitize_search_text(&value))
+            .filter(|value| !value.is_empty());
+        let use_recycle_bin = use_recycle_bin
+            .unwrap_or_else(|| crate::storage::user_settings::load_current_settings().use_recycle_bin);
 
         if items.is_empty() {
             return Ok(CleanupResult {
@@ -1440,8 +1567,50 @@ pub fn execute_cleanup(
         let mut scheduled_for_reboot: Vec<String> = Vec::new();
 
         for item in items {
+            // 1) 服务/驱动/计划任务清理标识（viap-trace://kind/name）
+            if let Some((kind, name)) = crate::app_manager::traces::parse_trace_path(&item) {
+                match crate::app_manager::traces::delete_system_trace(
+                    &kind,
+                    &name,
+                    install_location.as_deref().unwrap_or(""),
+                ) {
+                    Ok(()) => cleaned_count += 1,
+                    Err(err) => {
+                        log_warn!("uninstall", "清理系统痕迹失败 {}: {}", item, err);
+                        failed_items.push(item);
+                    }
+                }
+                continue;
+            }
+
+            // 2) 注册表值残留（Run/RunOnce 启动项）：key_path::value_name
+            if let Some((key_path, value_name)) =
+                crate::app_manager::residue_extra::parse_registry_value_path(&item)
+            {
+                let Some((hkey, sub_path)) = parse_registry_path(&key_path) else {
+                    failed_items.push(item);
+                    continue;
+                };
+                if !crate::app_manager::residue_extra::is_startup_value_root(hkey, sub_path) {
+                    failed_items.push(item);
+                    continue;
+                }
+                if delete_registry_value_robust(hkey, sub_path, &value_name) {
+                    cleaned_count += 1;
+                } else {
+                    failed_items.push(item);
+                }
+                continue;
+            }
+
+            // 3) 注册表键残留
             if let Some((hkey, sub_path)) = parse_registry_path(&item) {
-                if !is_safe_registry_cleanup_target(hkey, sub_path, &cleanup_keywords) {
+                if !is_safe_registry_cleanup_target(
+                    hkey,
+                    sub_path,
+                    &cleanup_keywords,
+                    install_location.as_deref(),
+                ) {
                     failed_items.push(item);
                     continue;
                 }
@@ -1454,6 +1623,7 @@ pub fn execute_cleanup(
                 continue;
             }
 
+            // 4) 文件/目录残留：尊重“删除文件移入回收站”设置
             let path = PathBuf::from(item.trim());
             if !path.exists() {
                 continue;
@@ -1466,7 +1636,7 @@ pub fn execute_cleanup(
 
             // 先量体积再删除，删除后无法再统计
             let size = path_size_bytes(&path);
-            match force_delete_path(&path) {
+            match delete_path_with_policy(&path, use_recycle_bin) {
                 Ok(DeleteOutcome::Deleted) => {
                     cleaned_count += 1;
                     freed_bytes += size;
@@ -1476,11 +1646,7 @@ pub fn execute_cleanup(
                     scheduled_for_reboot.push(path.to_string_lossy().to_string());
                 }
                 Err(err) => {
-                    eprintln!(
-                        "[viap][cleanup] 强制删除失败 {} => {}",
-                        path.display(),
-                        err
-                    );
+                    log_warn!("uninstall", "残留清理失败 {}: {}", path.display(), err);
                     failed_items.push(path.to_string_lossy().to_string());
                 }
             }
@@ -1540,7 +1706,7 @@ pub fn execute_cleanup(
 
     #[cfg(not(windows))]
     {
-        let _ = (items, app_name, publisher);
+        let _ = (items, app_name, publisher, install_location, use_recycle_bin);
         Ok(CleanupResult {
             success: false,
             message: crate::i18n::text("清理功能仅支持 Windows 系统", "Cleanup is available only on Windows").to_string(),
@@ -1714,7 +1880,7 @@ fn is_elevation_required_error(message: &str) -> bool {
 }
 
 #[cfg(windows)]
-fn spawn_elevated_and_wait(program: &str, args: &[String], working_dir: Option<&Path>) -> Result<(), String> {
+pub(crate) fn spawn_elevated_and_wait(program: &str, args: &[String], working_dir: Option<&Path>) -> Result<(), String> {
     let escaped_program = escape_ps_single_quoted(program);
     let escaped_working_dir = working_dir
         .map(|dir| escape_ps_single_quoted(&dir.to_string_lossy()))
@@ -1840,7 +2006,7 @@ fn derive_working_dir(program: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn expand_windows_environment_variables(input: &str) -> String {
+pub(crate) fn expand_windows_environment_variables(input: &str) -> String {
     let mut output = String::with_capacity(input.len());
     let mut remaining = input;
 
@@ -1972,6 +2138,60 @@ fn scan_app_residue_internal(
     scan_filesystem_residue(&roots, &context, &mut items, &mut seen);
     scan_registry_residue(&context, &mut items, &mut seen);
 
+    // 补充扫描：启动项值、App Paths、COM CLSID
+    crate::app_manager::residue_extra::scan_extra_registry_residue(
+        &crate::app_manager::residue_extra::ExtraScanContext {
+            install_location: context.install_location.clone(),
+        },
+        &mut items,
+        &mut seen,
+    );
+
+    // 服务/驱动/计划任务：仅纳入“内容确实指向安装目录”的强证据项，其余仍只在提示里展示
+    for trace in crate::app_manager::traces::list_cleanable_traces(&app_name, context.install_location.as_deref()) {
+        let item_type = match trace.kind.as_str() {
+            "service" => "Service",
+            "driver" => "Driver",
+            "task" => "Task",
+            _ => continue,
+        };
+        let path = crate::app_manager::traces::encode_trace_path(&trace.kind, &trace.name);
+        if !seen.insert(path.to_lowercase()) {
+            continue;
+        }
+        items.push(LeftoverItem {
+            path,
+            item_type: item_type.to_string(),
+            size_mb: 0.0,
+            selected: true,
+        });
+    }
+
+    // MS Store / UWP 应用的包数据目录（%LOCALAPPDATA%\Packages\<包家族名>）
+    // 包全名带版本/架构，按它匹配不到该目录，这里按包名 + PublisherId 推导
+    if let Some(location) = context.install_location.as_deref() {
+        if location.to_lowercase().contains(r"\windowsapps\") {
+            if let Some(package) = crate::app_manager::appx::resolve_package(&app_name, Some(Path::new(location))) {
+                if let (Some(family), Ok(local_appdata)) =
+                    (crate::app_manager::appx::package_family_name(&package), std::env::var("LOCALAPPDATA"))
+                {
+                    let data_dir = Path::new(&local_appdata).join("Packages").join(family);
+                    if data_dir.is_dir() {
+                        let canonical = normalize_path(&data_dir);
+                        if seen.insert(canonical) {
+                            items.push(LeftoverItem {
+                                path: data_dir.to_string_lossy().to_string(),
+                                item_type: "Folder".to_string(),
+                                size_mb: bytes_to_mb(compute_dir_size(&data_dir)),
+                                selected: true,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     Ok(items)
 }
 
@@ -2035,7 +2255,10 @@ fn build_scan_roots(app_name: &str, install_location: Option<String>) -> Vec<(St
     let mut roots: Vec<(String, usize)> = vec![
         (std::env::var("APPDATA").unwrap_or_default(), 5),
         (std::env::var("LOCALAPPDATA").unwrap_or_default(), 5),
-        (r"C:\ProgramData".to_string(), 5),
+        (
+            std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string()),
+            5,
+        ),
     ];
 
     // 开始菜单快捷方式：卸载后残留的快捷方式在这里（Geek 之类工具也会清）
@@ -2045,13 +2268,31 @@ fn build_scan_roots(app_name: &str, install_location: Option<String>) -> Vec<(St
             4,
         ));
     }
+    // 桌面与公共桌面快捷方式（用户卸载后常见 `应用名.lnk` 残留）
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        roots.push((format!(r"{}\Desktop", profile), 2));
+    }
+    if let Ok(public) = std::env::var("PUBLIC") {
+        roots.push((format!(r"{}\Desktop", public), 2));
+        roots.push((
+            format!(
+                r"{}\Microsoft\Windows\Start Menu\Programs",
+                std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string())
+            ),
+            4,
+        ));
+    }
     // LocalLow：部分应用（尤其游戏/浏览器插件）把数据放这里
     if let Ok(profile) = std::env::var("USERPROFILE") {
         roots.push((format!(r"{}\AppData\LocalLow", profile), 4));
     }
     // Program Files 根：注册表没写 InstallLocation 时，卸载残留目录只在这里能看到
-    for program_files in [r"C:\Program Files", r"C:\Program Files (x86)"] {
-        roots.push((program_files.to_string(), 1));
+    let program_files = [
+        std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".to_string()),
+        std::env::var("ProgramFiles(x86)").unwrap_or_else(|_| r"C:\Program Files (x86)".to_string()),
+    ];
+    for path in program_files {
+        roots.push((path, 1));
     }
 
     if let Some(path) = install_location {
@@ -2092,7 +2333,7 @@ fn scan_filesystem_residue(
             }
 
             let path = entry.path();
-            if is_blacklisted_path(path) {
+            if is_scan_blocked_path(path) {
                 // 黑名单目录下不可能产生合法残留，直接剪枝可显著减少 ProgramData 扫描量。
                 if entry.file_type().is_dir() {
                     entries.skip_current_dir();
@@ -2256,7 +2497,12 @@ fn scan_publisher_registry_residue(
             }
 
             // 安全校验
-            if !is_safe_registry_cleanup_target(hkey, &full_path, &[publisher.clone()]) {
+            if !is_safe_registry_cleanup_target(
+                hkey,
+                &full_path,
+                &[publisher.clone()],
+                context.install_location.as_deref(),
+            ) {
                 continue;
             }
 
@@ -2348,6 +2594,15 @@ fn matches_strict_leftover_path(path: &Path, context: &StrictScanContext) -> boo
         return false;
     }
 
+    // `.lnk` 文件名主干匹配（应用名/安装目录名），覆盖桌面、开始菜单、启动文件夹的快捷方式
+    if crate::app_manager::residue_extra::shortcut_name_matches(
+        path,
+        &context.app_name_exact,
+        &context.app_folder_name,
+    ) {
+        return true;
+    }
+
     if let Some(install_location) = context.install_location.as_ref() {
         if normalized_path == *install_location {
             return true;
@@ -2367,7 +2622,19 @@ fn matches_strict_leftover_path(path: &Path, context: &StrictScanContext) -> boo
     let app_indexes: Vec<usize> = components
         .iter()
         .enumerate()
-        .filter_map(|(idx, value)| if *value == context.app_folder_name { Some(idx) } else { None })
+        .filter_map(|(idx, value)| {
+            if *value == context.app_folder_name
+                || crate::app_manager::residue_extra::updater_folder_name_matches(
+                    value,
+                    &context.app_name_exact,
+                    &context.app_folder_name,
+                )
+            {
+                Some(idx)
+            } else {
+                None
+            }
+        })
         .collect();
 
     if app_indexes.is_empty() {
@@ -2580,16 +2847,89 @@ fn has_protected_directory_component(path: &Path) -> bool {
     })
 }
 
+/// 计算开始菜单根目录（用户 + 所有用户）
+///
+/// 开始菜单路径本身包含 `Microsoft\Windows` 段，如果直接套用组件黑名单，
+/// 整棵开始菜单树会被跳过，快捷方式残留永远扫不到；这里只对这些特定路径放行。
+#[cfg(windows)]
+fn start_menu_roots() -> &'static [String] {
+    static ROOTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    ROOTS.get_or_init(|| {
+        let mut roots = Vec::new();
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            roots.push(
+                normalize_path(Path::new(&format!(r"{}\Microsoft\Windows\Start Menu", appdata)))
+                    .trim_end_matches('\\')
+                    .to_string(),
+            );
+        }
+        let program_data = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".to_string());
+        roots.push(
+            normalize_path(Path::new(&format!(r"{}\Microsoft\Windows\Start Menu", program_data)))
+                .trim_end_matches('\\')
+                .to_string(),
+        );
+        roots
+    })
+}
+
+/// 路径是否位于开始菜单目录内部（不包含开始菜单根目录本身）
+#[cfg(windows)]
+fn is_within_start_menu(path: &Path) -> bool {
+    let normalized = normalize_path(path).trim_end_matches('\\').to_string();
+    start_menu_roots().iter().any(|root| {
+        normalized.len() > root.len()
+            && normalized.starts_with(root.as_str())
+            && normalized.as_bytes().get(root.len()) == Some(&b'\\')
+    })
+}
+
+/// 扫描时是否允许穿过该路径：只放行通往开始菜单的祖先链与开始菜单内部。
+/// 这样 `AppData\Microsoft` 这层目录本身不会被黑名单整棵剪掉，
+/// 但同级的其他 Microsoft 子目录仍会被跳过。
+#[cfg(windows)]
+fn is_start_menu_traversal_path(path: &Path) -> bool {
+    let normalized = normalize_path(path).trim_end_matches('\\').to_string();
+    let within = |root: &String| {
+        normalized.len() > root.len()
+            && normalized.starts_with(root.as_str())
+            && normalized.as_bytes().get(root.len()) == Some(&b'\\')
+    };
+    start_menu_roots().iter().any(|root| {
+        normalized == *root
+            || within(root)
+            // 必须是完整的父级路径前缀，避免 `...\Micro` 这种误匹配
+            || root.starts_with(&format!("{}\\", normalized))
+    })
+}
+
 /// 是否禁止把该路径作为删除目标
 ///
 /// 三个判据：受保护根目录本身、Windows 目录内、路径中出现受保护的系统目录名。
-/// 注意这里只用于"能不能删"，不能用于"能不能扫描"——残留扫描的根目录本身就包含
-/// ProgramData、Program Files 这类受保护目录，见 `is_scan_root_allowed`。
+/// 开始菜单内部是用户快捷方式的正常清理目标，单独放行（其路径天然包含 Microsoft\Windows）。
+/// 注意这里不用于判断"能不能扫描根目录"，见 `is_scan_blocked_path`。
 #[cfg(windows)]
 fn is_blacklisted_path(path: &Path) -> bool {
-    is_protected_root(path)
-        || is_inside_windows_directory(path)
-        || has_protected_directory_component(path)
+    if is_protected_root(path) || is_inside_windows_directory(path) {
+        return true;
+    }
+    if is_within_start_menu(path) {
+        return false;
+    }
+    has_protected_directory_component(path)
+}
+
+/// 残留扫描遍历时的剪枝判断：放行通往开始菜单的路径及其内部，
+/// 其余命中系统目录名的子树（如 `AppData\Local\Microsoft` 其他分支）仍跳过
+#[cfg(windows)]
+fn is_scan_blocked_path(path: &Path) -> bool {
+    if is_protected_root(path) || is_inside_windows_directory(path) {
+        return true;
+    }
+    if is_start_menu_traversal_path(path) {
+        return false;
+    }
+    has_protected_directory_component(path)
 }
 
 /// 是否允许把该路径当作残留扫描的根目录
@@ -2788,6 +3128,70 @@ fn delete_registry_key_robust(hkey: HKEY, sub_path: &str) -> bool {
     !registry_key_exists(hkey, sub_path)
 }
 
+/// 判断注册表值是否存在（读不了但键在时按存在处理，保守不误报已删）
+#[cfg(windows)]
+fn registry_value_exists(hkey: HKEY, sub_path: &str, value_name: &str) -> bool {
+    match RegKey::predef(hkey).open_subkey_with_flags(sub_path, KEY_READ) {
+        Ok(key) => key.get_raw_value(value_name).is_ok(),
+        Err(error) => classify_registry_delete_failure(&error) != RegistryDeleteFailure::AlreadyGone,
+    }
+}
+
+/// 删除注册表值（只删值不删键），权限不足时通过 UAC 提权重试一次
+#[cfg(windows)]
+fn delete_registry_value_robust(hkey: HKEY, sub_path: &str, value_name: &str) -> bool {
+    if !registry_value_exists(hkey, sub_path, value_name) {
+        return true;
+    }
+    let key = match RegKey::predef(hkey)
+        .open_subkey_with_flags(sub_path, KEY_READ | winreg::enums::KEY_SET_VALUE)
+    {
+        Ok(key) => key,
+        Err(error) => {
+            if classify_registry_delete_failure(&error) != RegistryDeleteFailure::NeedsElevation {
+                log_warn!("uninstall", "打开启动项注册表键失败 {}: {}", sub_path, error);
+                return false;
+            }
+            return delete_registry_value_elevated(hkey, sub_path, value_name);
+        }
+    };
+    match key.delete_value(value_name) {
+        Ok(()) => true,
+        Err(error) => {
+            if !registry_value_exists(hkey, sub_path, value_name) {
+                return true;
+            }
+            if classify_registry_delete_failure(&error) != RegistryDeleteFailure::NeedsElevation {
+                log_warn!("uninstall", "删除注册表值失败 {}\\{}: {}", sub_path, value_name, error);
+                return false;
+            }
+            delete_registry_value_elevated(hkey, sub_path, value_name)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn delete_registry_value_elevated(hkey: HKEY, sub_path: &str, value_name: &str) -> bool {
+    let full_path = format!("{}\\{}", registry_hive_label(hkey), sub_path);
+    let reg_exe = std::env::var("SystemRoot")
+        .map(|root| format!(r"{}\System32\reg.exe", root))
+        .unwrap_or_else(|_| "reg.exe".to_string());
+    if let Err(error) = spawn_elevated_and_wait(
+        &reg_exe,
+        &[
+            "delete".to_string(),
+            full_path,
+            "/v".to_string(),
+            value_name.to_string(),
+            "/f".to_string(),
+        ],
+        None,
+    ) {
+        log_warn!("uninstall", "提权删除注册表值返回错误: {}", error);
+    }
+    !registry_value_exists(hkey, sub_path, value_name)
+}
+
 /// 在无窗口的情况下执行一个命令行工具，忽略返回码，仅用于权限回退
 #[cfg(windows)]
 fn run_silent(program: &str, args: &[&str]) -> Result<(), String> {
@@ -2808,6 +3212,13 @@ fn is_blacklisted_registry_path(_hkey: HKEY, sub_path: &str) -> bool {
     // 防止删除根级 Software 节点
     if normalized == "software" {
         return true;
+    }
+
+    // App Paths 下的单个应用条目是常规残留清理目标（仍须通过“值指向安装目录”校验），
+    // 不能被 Software\Microsoft\Windows 整段黑名单挡住
+    let app_paths_prefix = r"software\microsoft\windows\currentversion\app paths\";
+    if normalized.starts_with(app_paths_prefix) && normalized.len() > app_paths_prefix.len() {
+        return false;
     }
 
     // 防止误删系统核心注册表路径
@@ -3210,6 +3621,170 @@ mod tests {
         assert!(directory_contains_matching_executable(&test_root, "geek"));
         let _ = std::fs::remove_dir_all(test_root);
     }
+
+    /// 启动项值删除只删指定值，不影响同键其他值；键不存在或值已消失都视为成功
+    #[test]
+    fn registry_value_cleanup_is_scoped_to_one_value() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let sub_path = format!(r"Software\ViaPUninstallTest_{}\App", suffix);
+        let created = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(&sub_path)
+            .expect("创建测试注册表键失败");
+        let (key, _) = created;
+        key.set_value("StartupValue", &"test").expect("写入测试值失败");
+        key.set_value("KeepValue", &"keep").expect("写入保留值失败");
+        drop(key);
+
+        assert!(registry_value_exists(HKEY_CURRENT_USER, &sub_path, "StartupValue"));
+        assert!(delete_registry_value_robust(HKEY_CURRENT_USER, &sub_path, "StartupValue"));
+        assert!(!registry_value_exists(HKEY_CURRENT_USER, &sub_path, "StartupValue"));
+        assert!(registry_value_exists(HKEY_CURRENT_USER, &sub_path, "KeepValue"), "不能误删同键其他值");
+        assert!(delete_registry_value_robust(HKEY_CURRENT_USER, &sub_path, "StartupValue"), "重复删除应视为成功");
+
+        let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&sub_path);
+    }
+
+    /// 注册项归属校验支持“值指向安装目录”作为强证据（App Paths / CLSID / 文件关联）
+    #[test]
+    fn registry_key_cleanup_accepts_values_pointing_into_install_location() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let install_dir = std::env::temp_dir().join(format!("viap-reg-loc-{suffix}"));
+        std::fs::create_dir_all(&install_dir).expect("创建临时安装目录失败");
+        let sub_path = format!(r"Software\ViaPRegistryTest_{}\App", suffix);
+        let (key, _) = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey(&sub_path)
+            .expect("创建测试注册表键失败");
+        let server_path = install_dir.join("shell.dll").to_string_lossy().to_string();
+        key.set_value("InprocServer32", &server_path).expect("写入测试值失败");
+        drop(key);
+
+        assert!(!is_safe_registry_cleanup_target(HKEY_CURRENT_USER, &sub_path, &[], None));
+        assert!(is_safe_registry_cleanup_target(
+            HKEY_CURRENT_USER,
+            &sub_path,
+            &[],
+            Some(&install_dir.to_string_lossy())
+        ));
+
+        let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&sub_path);
+        let _ = std::fs::remove_dir_all(&install_dir);
+    }
+
+    /// 开始菜单路径天然包含 Microsoft\Windows，扫描和清理都必须放行，
+    /// 但同一父目录下其他 Microsoft 子目录仍应跳过
+    #[test]
+    fn start_menu_paths_are_allowed_through_component_blacklist() {
+        let appdata = std::env::var("APPDATA").expect("APPDATA 应存在");
+        let start_menu = PathBuf::from(&appdata).join(r"Microsoft\Windows\Start Menu");
+        let programs = start_menu.join("Programs");
+        let shortcut = programs.join("Beekeeper Studio.lnk");
+
+        assert!(is_within_start_menu(&shortcut));
+        assert!(!is_blacklisted_path(&shortcut), "开始菜单快捷方式必须允许作为清理目标");
+        assert!(!is_scan_blocked_path(&shortcut));
+        assert!(!is_scan_blocked_path(&PathBuf::from(&appdata).join("Microsoft")));
+        assert!(!is_scan_blocked_path(&PathBuf::from(&appdata).join(r"Microsoft\Windows")));
+
+        // 与开始菜单无关的 Microsoft 子目录仍然被剪枝
+        let sibling = PathBuf::from(&appdata).join(r"Microsoft\Edge");
+        assert!(is_scan_blocked_path(&sibling));
+
+        // 匹配上下文命中快捷方式文件名主干
+        let context = build_strict_scan_context("Beekeeper Studio", None, None).expect("构建上下文失败");
+        assert!(matches_strict_leftover_path(&shortcut, &context));
+        assert!(!matches_strict_leftover_path(
+            &programs.join("Other App.lnk"),
+            &context
+        ));
+    }
+
+    /// App Paths 单应用项允许进入归属校验；其他 Software\Microsoft\Windows 键仍禁止
+    #[test]
+    fn registry_blacklist_exempts_only_app_paths_entries() {
+        assert!(!is_blacklisted_registry_path(
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\App Paths\app.exe"
+        ));
+        assert!(is_blacklisted_registry_path(
+            HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run"
+        ));
+        assert!(is_blacklisted_registry_path(
+            HKEY_LOCAL_MACHINE,
+            r"Software\Microsoft\Windows\CurrentVersion\App Paths"
+        ));
+    }
+
+    /// 模拟残留扫描：临时目录中的同名快捷方式、数据目录与更新器目录必须被扫出，无关项不命中
+    #[test]
+    fn residue_scan_finds_shortcut_and_data_folder() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-residue-sim-{suffix}"));
+        let desktop = root.join("Desktop");
+        let roaming = root.join("Roaming");
+        std::fs::create_dir_all(&desktop).expect("创建模拟桌面失败");
+        std::fs::create_dir_all(roaming.join("Beekeeper Studio")).expect("创建模拟数据目录失败");
+        std::fs::create_dir_all(roaming.join("Beekeeper Studio-updater")).expect("创建模拟更新器目录失败");
+        std::fs::create_dir_all(roaming.join("Other-updater")).expect("创建无关更新器目录失败");
+        let matching_shortcut = desktop.join("Beekeeper Studio.lnk");
+        let unrelated_shortcut = desktop.join("Other App.lnk");
+        std::fs::write(&matching_shortcut, b"lnk").expect("写入快捷方式失败");
+        std::fs::write(&unrelated_shortcut, b"lnk").expect("写入快捷方式失败");
+        std::fs::write(roaming.join("Beekeeper Studio").join("state.db"), b"data")
+            .expect("写入模拟数据失败");
+
+        let context = build_strict_scan_context("Beekeeper Studio", None, None).expect("构建上下文失败");
+        let mut items = Vec::new();
+        let mut seen = HashSet::new();
+        scan_filesystem_residue(
+            &[(root.to_string_lossy().to_string(), 5)],
+            &context,
+            &mut items,
+            &mut seen,
+        );
+        let paths: Vec<String> = items.iter().map(|item| item.path.to_lowercase()).collect();
+        assert!(paths.contains(&matching_shortcut.to_string_lossy().to_lowercase()), "同名快捷方式应被扫出");
+        assert!(paths.contains(&roaming.join("Beekeeper Studio").to_string_lossy().to_lowercase()), "应用数据目录应被扫出");
+        assert!(
+            paths.contains(&roaming.join("Beekeeper Studio-updater").to_string_lossy().to_lowercase()),
+            "更新器目录应被扫出"
+        );
+        assert!(!paths.contains(&unrelated_shortcut.to_string_lossy().to_lowercase()), "无关快捷方式不能误报");
+        assert!(
+            !paths.contains(&roaming.join("Other-updater").to_string_lossy().to_lowercase()),
+            "无关更新器目录不能误报"
+        );
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// uTools 这类安装目录名与显示名不同的应用，也要能识别 AppData\Local\uTools-updater
+    #[test]
+    fn leftover_path_matches_app_updater_folder() {
+        let context = build_strict_scan_context(
+            "uTools 8.0.2",
+            None,
+            Some(r"C:\Users\A\AppData\Local\Programs\uTools"),
+        )
+        .expect("构建上下文失败");
+        assert!(matches_strict_leftover_path(
+            Path::new(r"C:\Users\A\AppData\Local\uTools-updater"),
+            &context
+        ));
+        assert!(!matches_strict_leftover_path(
+            Path::new(r"C:\Users\A\AppData\Local\uTools-cache"),
+            &context
+        ));
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -3427,5 +4002,117 @@ mod process_tests {
         ));
         // 没有应用名也没有安装目录：不做任何匹配
         assert!(!is_related_process(None, "anything.exe", None, ""));
+    }
+
+    /// 盘符根及其直接子目录不能作为删除目标，至少需要两级目录
+    #[test]
+    fn deletion_depth_rejects_drive_root_and_direct_children() {
+        assert!(!has_safe_deletion_depth(Path::new(r"C:\")));
+        assert!(!has_safe_deletion_depth(Path::new(r"C:\Foo")));
+        assert!(!has_safe_deletion_depth(Path::new(r"\\server\share\App")));
+        assert!(has_safe_deletion_depth(Path::new(r"C:\Users\Test\App")));
+        assert!(has_safe_deletion_depth(Path::new(r"D:\Apps\Portable\App")));
+    }
+
+    /// 勾选全部顶层项时按整目录删除处理；漏选任一项则保持部分删除语义
+    #[test]
+    fn full_top_level_selection_is_detected() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-force-selection-{suffix}"));
+        let install = root.join("App");
+        std::fs::create_dir_all(install.join("sub")).expect("创建安装目录失败");
+        std::fs::write(install.join("app.exe"), b"exe").expect("写入文件失败");
+        std::fs::write(install.join("sub").join("data.bin"), b"data").expect("写入文件失败");
+
+        let all = vec![install.join("app.exe"), install.join("sub")];
+        assert!(selection_covers_install_dir(&install, &all).expect("比较失败"));
+        assert!(!selection_covers_install_dir(&install, &all[..1]).expect("比较失败"));
+
+        let empty = root.join("Empty");
+        std::fs::create_dir_all(&empty).expect("创建空目录失败");
+        assert!(!selection_covers_install_dir(&empty, &[]).expect("比较失败"));
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 全选强制删除必须连根目录一起删掉；部分勾选只删所选顶层项并保留应用目录
+    #[test]
+    fn execute_force_remove_handles_full_and_partial_selection() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-force-run-{suffix}"));
+        let full_dir = root.join("FullApp");
+        std::fs::create_dir_all(full_dir.join("sub")).expect("创建安装目录失败");
+        std::fs::write(full_dir.join("app.exe"), b"12345").expect("写入文件失败");
+        std::fs::write(full_dir.join("sub").join("data.bin"), b"1234567").expect("写入文件失败");
+
+        let full_input = UninstallInput {
+            app_id: Some("FullApp".to_string()),
+            registry_path: None,
+            install_location: Some(full_dir.to_string_lossy().to_string()),
+            display_icon: None,
+            use_recycle_bin: Some(false),
+            selected_paths: None,
+        };
+        let outcome = execute_force_remove(&full_input, false).expect("全量强删失败");
+        assert!(outcome.deleted_files);
+        assert!(outcome.application_removed, "全量删除后应视为应用已移除");
+        assert!(!full_dir.exists(), "全选时安装根目录也必须删除");
+        assert_eq!(outcome.freed_bytes, 12);
+
+        let partial_dir = root.join("PartialApp");
+        std::fs::create_dir_all(&partial_dir).expect("创建安装目录失败");
+        let keep_file = partial_dir.join("keep.bin");
+        let drop_file = partial_dir.join("drop.bin");
+        std::fs::write(&keep_file, b"keep").expect("写入文件失败");
+        std::fs::write(&drop_file, b"drop-content").expect("写入文件失败");
+        let partial_input = UninstallInput {
+            app_id: Some("PartialApp".to_string()),
+            registry_path: None,
+            install_location: Some(partial_dir.to_string_lossy().to_string()),
+            display_icon: None,
+            use_recycle_bin: Some(false),
+            selected_paths: Some(vec![drop_file.to_string_lossy().to_string()]),
+        };
+        let outcome = execute_force_remove(&partial_input, false).expect("部分强删失败");
+        assert!(outcome.deleted_files);
+        assert!(!outcome.application_removed, "部分勾选不能标记为已移除应用");
+        assert!(!drop_file.exists());
+        assert!(keep_file.exists(), "未勾选的文件必须保留");
+        assert!(partial_dir.exists(), "部分删除时不能删除安装根目录");
+
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 残留清理路径应按回收站策略删文件，且不再永久删除时也能正常工作
+    #[test]
+    fn execute_cleanup_deletes_selected_file() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-cleanup-run-{suffix}"));
+        std::fs::create_dir_all(&root).expect("创建测试目录失败");
+        let target = root.join("residue.tmp");
+        std::fs::write(&target, b"residue").expect("写入文件失败");
+
+        let result = execute_cleanup(
+            vec![target.to_string_lossy().to_string()],
+            Some("CleanupTest".to_string()),
+            None,
+            None,
+            Some(false),
+        )
+        .expect("清理失败");
+        assert!(result.success);
+        assert_eq!(result.cleaned_count, 1);
+        assert!(!target.exists());
+
+        std::fs::remove_dir_all(&root).ok();
     }
 }

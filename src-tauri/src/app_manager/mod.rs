@@ -5,6 +5,7 @@ pub mod appx;
 pub mod cache;
 pub mod disk_scan_policy;
 pub mod pre_uninstall;
+pub mod residue_extra;
 pub mod scanner;
 pub mod snapshot;
 pub mod traces;

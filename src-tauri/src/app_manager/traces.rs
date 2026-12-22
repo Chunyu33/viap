@@ -266,9 +266,303 @@ fn collect_tasks_from_registry(tokens: &[String], output: &mut Vec<SystemTrace>)
     }
 }
 
+// ============================================================================
+// 系统痕迹清理（服务 / 驱动 / 计划任务）
+// ============================================================================
+
+/// 编码成可放入残留清理列表的路径标识：`viap-trace://<kind>/<name>`
+/// 以保留前缀区分真实文件路径，执行清理时按 kind 分派到对应系统接口。
+#[cfg(windows)]
+pub(crate) const TRACE_PATH_PREFIX: &str = "viap-trace://";
+
+#[cfg(windows)]
+pub(crate) fn encode_trace_path(kind: &str, name: &str) -> String {
+    format!("{}{}/{}", TRACE_PATH_PREFIX, kind, name)
+}
+
+/// 解析痕迹清理标识；返回（kind, name），name 保持原始大小写与路径分隔符
+#[cfg(windows)]
+pub(crate) fn parse_trace_path(path: &str) -> Option<(String, String)> {
+    let rest = path.strip_prefix(TRACE_PATH_PREFIX)?;
+    let (kind, name) = rest.split_once('/')?;
+    if name.is_empty() {
+        return None;
+    }
+    let kind = kind.to_ascii_lowercase();
+    if !matches!(kind.as_str(), "service" | "driver" | "task") {
+        return None;
+    }
+    Some((kind, name.to_string()))
+}
+
+/// 只返回有强证据（服务 ImagePath / 任务内容指向安装目录）的痕迹作为可清理项。
+///
+/// 仅按名称 token 命中的服务/任务可能是同名无关程序，只保留为提示，不进入清理列表，
+/// 避免把系统服务或别的应用的更新任务误删。
+#[cfg(windows)]
+pub(crate) fn list_cleanable_traces(app_name: &str, install_location: Option<&str>) -> Vec<SystemTrace> {
+    let Some(location) = install_location
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.replace('/', "\\"))
+    else {
+        return Vec::new();
+    };
+    detect_system_traces(app_name, Some(&location))
+        .into_iter()
+        .filter(|trace| trace_points_to_install_location(trace, &location))
+        .collect()
+}
+
+/// 校验痕迹确实指向安装目录（删除前的安全边界，防止前端参数被篡改后误删系统服务）
+#[cfg(windows)]
+fn trace_points_to_install_location(trace: &SystemTrace, install_location: &str) -> bool {
+    let location = normalize_location(install_location);
+    if location.is_empty() {
+        return false;
+    }
+    match trace.kind.as_str() {
+        KIND_SERVICE | KIND_DRIVER => service_image_path(&trace.name)
+            .map(|image| image_points_into_location(&image, &location))
+            .unwrap_or(false),
+        KIND_TASK => task_definition_contains_location(&trace.name, &location),
+        _ => false,
+    }
+}
+
+#[cfg(windows)]
+fn normalize_location(location: &str) -> String {
+    location
+        .trim()
+        .trim_matches('"')
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+#[cfg(windows)]
+fn image_points_into_location(image_path: &str, normalized_location: &str) -> bool {
+    if normalized_location.is_empty() {
+        return false;
+    }
+    let normalized_image = normalize_image_path(image_path);
+    normalized_image == normalized_location
+        || normalized_image.starts_with(&format!("{}\\", normalized_location))
+}
+
+#[cfg(windows)]
+fn service_image_path(service_name: &str) -> Option<String> {
+    // 服务名来自枚举结果，校验不含路径分隔符，避免拼出越界注册表路径
+    if service_name.is_empty() || service_name.contains('\\') || service_name.contains('/') {
+        return None;
+    }
+    let services = RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey_with_flags(r"SYSTEM\CurrentControlSet\Services", KEY_READ)
+        .ok()?;
+    let key = services
+        .open_subkey_with_flags(service_name, KEY_READ)
+        .ok()?;
+    let image_path: String = key.get_value("ImagePath").unwrap_or_default();
+    if image_path.trim().is_empty() {
+        None
+    } else {
+        Some(image_path)
+    }
+}
+
+/// 计划任务 XML 文件位置；拒绝 `..` 防止越出任务目录
+#[cfg(windows)]
+fn task_file_path(task_name: &str) -> Option<std::path::PathBuf> {
+    let relative = task_name.trim().trim_start_matches('\\');
+    if relative.is_empty()
+        || relative
+            .split(['\\', '/'])
+            .any(|part| part == ".." || part.contains(':'))
+    {
+        return None;
+    }
+    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+    let mut path = std::path::PathBuf::from(system_root)
+        .join("System32")
+        .join("Tasks");
+    for segment in relative.split(['\\', '/']).filter(|part| !part.is_empty()) {
+        path.push(segment);
+    }
+    Some(path)
+}
+
+#[cfg(windows)]
+fn task_definition_contains_location(task_name: &str, normalized_location: &str) -> bool {
+    let Some(path) = task_file_path(task_name) else {
+        return false;
+    };
+    let Ok(bytes) = std::fs::read(&path) else {
+        return false;
+    };
+    // 任务计划文件通常是 UTF-16LE 带 BOM，按纯 UTF-8 读会失败导致任务永远无法验证
+    let content = decode_task_text(&bytes);
+    content
+        .replace('/', "\\")
+        .to_lowercase()
+        .contains(normalized_location)
+}
+
+/// 解码计划任务 XML：支持 UTF-16LE/BE 与 UTF-8（含 BOM）
+#[cfg(windows)]
+fn decode_task_text(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        let units: Vec<u16> = rest
+            .chunks_exact(2)
+            .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(windows)]
+fn run_tool(program: &str, args: &[&str]) -> Result<(bool, String), String> {
+    use std::os::windows::process::CommandExt;
+    let output = std::process::Command::new(program)
+        .args(args)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|error| crate::localized_format!("执行 {} 失败: {}", "Could not run {}: {}", program, error))?;
+    let status_ok = output.status.success();
+    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    Ok((status_ok, detail))
+}
+
+/// 删除单条系统痕迹（仅限经强证据验证指向安装目录的服务/驱动/计划任务）。
+#[cfg(windows)]
+pub(crate) fn delete_system_trace(kind: &str, name: &str, install_location: &str) -> Result<(), String> {
+    let location = normalize_location(install_location);
+    if location.is_empty() {
+        return Err(crate::i18n::text(
+            "缺少安装目录，无法确认系统痕迹归属，已拒绝删除",
+            "Installation folder is missing, so ownership of the system entry cannot be verified. Deletion refused.",
+        ).to_string());
+    }
+
+    match kind {
+        KIND_SERVICE | KIND_DRIVER => {
+            let image = service_image_path(name).ok_or_else(|| crate::localized_format!(
+                "服务不存在或无法读取: {}", "Service does not exist or cannot be read: {}", name
+            ))?;
+            if !image_points_into_location(&image, &location) {
+                return Err(crate::localized_format!(
+                    "服务 {} 的可执行路径不在安装目录内，已拒绝删除",
+                    "Service {} does not point into the installation folder. Deletion refused.", name
+                ));
+            }
+            // 先停服务，失败（如已停止）不阻断删除；删除失败时通过一次 UAC 提权重试
+            if run_tool("sc.exe", &["stop", name]).map(|(ok, _)| ok).unwrap_or(false) {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+            match run_tool("sc.exe", &["delete", name]) {
+                Ok((true, _)) => {}
+                _ => {
+                    let script = format!(
+                        "& sc.exe stop '{}'; Start-Sleep -Milliseconds 800; & sc.exe delete '{}'",
+                        name.replace('\'', "''"),
+                        name.replace('\'', "''")
+                    );
+                    crate::app_manager::uninstaller::spawn_elevated_and_wait(
+                        "powershell.exe",
+                        &["-NoProfile".to_string(), "-Command".to_string(), script],
+                        None,
+                    )?;
+                }
+            }
+            // 删除服务键可能是延迟生效（服务控制管理器仍持有句柄时标记为待删除），
+            // 短暂轮询确认而不是一次检查就判失败
+            for _ in 0..10 {
+                if service_image_path(name).is_none() {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(crate::localized_format!(
+                "服务 {} 删除后仍存在，请以管理员身份重试",
+                "Service {} still exists after deletion. Run Viap as administrator and try again.", name
+            ))
+        }
+        KIND_TASK => {
+            if !task_definition_contains_location(name, &location) {
+                return Err(crate::localized_format!(
+                    "计划任务 {} 的内容不指向安装目录，已拒绝删除",
+                    "Scheduled task {} does not reference the installation folder. Deletion refused.", name
+                ));
+            }
+            let task_name = if name.starts_with('\\') {
+                name.to_string()
+            } else {
+                format!("\\{}", name)
+            };
+            match run_tool("schtasks.exe", &["/Delete", "/TN", &task_name, "/F"]) {
+                Ok((true, _)) => {}
+                _ => {
+                    crate::app_manager::uninstaller::spawn_elevated_and_wait(
+                        "schtasks.exe",
+                        &["/Delete".to_string(), "/TN".to_string(), task_name.clone(), "/F".to_string()],
+                        None,
+                    )?;
+                }
+            }
+            if task_file_path(name).map(|path| path.exists()).unwrap_or(false)
+                || run_tool("schtasks.exe", &["/Query", "/TN", &task_name]).map(|(ok, _)| ok).unwrap_or(false)
+            {
+                return Err(crate::localized_format!(
+                    "计划任务 {} 删除后仍存在，请以管理员身份重试",
+                    "Scheduled task {} still exists after deletion. Run Viap as administrator and try again.", name
+                ));
+            }
+            Ok(())
+        }
+        _ => Err(crate::i18n::text("不支持的系统痕迹类型", "Unsupported system entry type").to_string()),
+    }
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trace_path_round_trips_and_rejects_unknown_kind() {
+        let encoded = encode_trace_path("task", r"\Vendor\App Updater");
+        assert_eq!(
+            parse_trace_path(&encoded),
+            Some(("task".to_string(), r"\Vendor\App Updater".to_string()))
+        );
+        assert_eq!(
+            parse_trace_path(&encode_trace_path("service", "AppService")),
+            Some(("service".to_string(), "AppService".to_string()))
+        );
+        assert!(parse_trace_path("viap-trace://command/rm").is_none());
+        assert!(parse_trace_path(r"C:\Windows\notepad.exe").is_none());
+    }
+
+    #[test]
+    fn decode_task_text_handles_utf16le_bom() {
+        let text = r#"<Command>C:\Program Files\App\app.exe</Command>"#;
+        let mut bytes = vec![0xFF, 0xFE];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        assert_eq!(decode_task_text(&bytes), text);
+        assert_eq!(decode_task_text(br#"<Command>C:\App\run.exe</Command>"#), r#"<Command>C:\App\run.exe</Command>"#);
+    }
 
     #[test]
     fn tokens_drop_generic_and_short_words() {

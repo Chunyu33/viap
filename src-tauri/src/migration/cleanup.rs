@@ -85,28 +85,75 @@ pub(crate) fn remove_directory_contents(
     (first_file_error, first_dir_error)
 }
 
-/// 将目录标记为重启时自动删除（MoveFileEx + MOVEFILE_DELAY_UNTIL_REBOOT）
+/// 收集重启后删除的路径顺序（后序遍历：子项先于父目录）
 ///
-/// 用于备份目录清理失败（文件被 explorer 等服务占用）的场景。
-/// 注意：MoveFileEx 对目录的注册只在重启时目录已为空才会真正删除（MSDN 语义），
-/// 非空目录的注册项会被系统静默跳过——因此调用方必须依赖 verify_pending 的
-/// “仍存在”复核兜底，不能只靠这一步。
+/// MoveFileEx 对目录的重启删除只在目录**已经为空**时才生效（非空目录的注册项会被
+/// 系统静默跳过）。因此非空目录不能只登记根目录，必须把剩余文件和子目录按
+/// 从深到浅的顺序全部登记，重启时才能逐层清空并最终删掉根目录。
+///
+/// 目录链接/符号链接只登记链接自身，绝不递归进入链接目标（否则会误删其他位置的数据）。
+fn collect_reboot_removal_paths(path: &Path) -> Vec<PathBuf> {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return Vec::new();
+    };
+    if !metadata.is_dir() || crate::utils::is_junction(path) || metadata.file_type().is_symlink() {
+        return vec![path.to_path_buf()];
+    }
+
+    // WalkDir contents_first 产出后序序列：子文件/子目录总在其父目录之前，
+    // 根目录排在最后；不跟随链接。
+    let mut paths: Vec<PathBuf> = WalkDir::new(path)
+        .contents_first(true)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|entry| entry.ok())
+        .map(|entry| entry.path().to_path_buf())
+        .collect();
+    if !paths.iter().any(|item| item == path) {
+        paths.push(path.to_path_buf());
+    }
+    paths
+}
+
+/// 将路径标记为重启时自动删除（MoveFileEx + MOVEFILE_DELAY_UNTIL_REBOOT）
+///
+/// 用于目录清理失败（文件被 explorer 等服务占用）的场景。
+/// 文件直接登记即可；非空目录会逐项登记剩余内容（后序），确保重启时真正删干净。
 /// 需要管理员权限（写入 Session Manager 的 PendingFileRenameOperations），
-/// 失败返回 false，调用方降级为用户手动删除提示。
+/// 任一项登记失败返回 false，调用方降级为用户手动删除提示。
 #[cfg(windows)]
 pub(crate) fn schedule_remove_on_reboot(path: &Path) -> bool {
-    // 与复制引擎一致：原生 API 需要扩展长度路径，否则深层备份目录超过 260 字符时静默失败
-    let path_wide = crate::utils::to_extended_length_wide(path);
-    unsafe {
-        // 目标为 NULL + MOVEFILE_DELAY_UNTIL_REBOOT：重启后删除该目录
-        // （仅当届时为空，非空目录的注册项被系统静默跳过）
-        windows::Win32::Storage::FileSystem::MoveFileExW(
-            windows::core::PCWSTR(path_wide.as_ptr()),
-            windows::core::PCWSTR(std::ptr::null()),
-            windows::Win32::Storage::FileSystem::MOVEFILE_DELAY_UNTIL_REBOOT,
-        )
-        .is_ok()
+    let targets = collect_reboot_removal_paths(path);
+    if targets.is_empty() {
+        return false;
     }
+    let mut all_scheduled = true;
+    for target in targets {
+        // 只登记仍然存在的项：部分路径可能刚被卸载器/其他进程释放并删除
+        if target.symlink_metadata().is_err() {
+            continue;
+        }
+        // 与复制引擎一致：原生 API 需要扩展长度路径，否则深层路径超过 260 字符时静默失败
+        let path_wide = crate::utils::to_extended_length_wide(&target);
+        let scheduled = unsafe {
+            // 目标为 NULL + MOVEFILE_DELAY_UNTIL_REBOOT：重启后删除该项
+            windows::Win32::Storage::FileSystem::MoveFileExW(
+                windows::core::PCWSTR(path_wide.as_ptr()),
+                windows::core::PCWSTR(std::ptr::null()),
+                windows::Win32::Storage::FileSystem::MOVEFILE_DELAY_UNTIL_REBOOT,
+            )
+            .is_ok()
+        };
+        if !scheduled {
+            all_scheduled = false;
+            log_warn!(
+                "migration",
+                "登记重启后删除失败（可能缺少管理员权限）: {}",
+                target.display()
+            );
+        }
+    }
+    all_scheduled
 }
 
 /// 非 Windows 平台回退：无重启删除机制，返回 false
@@ -258,5 +305,47 @@ mod tests {
             parse_backup_entry_name(".viap_migration_backup_app_x_y_0").is_none(),
             "pid 段非数字时必须拒绝"
         );
+    }
+
+    /// 重启删除目录必须后序展开全部子项（父目录在子项之后，根目录最后），
+    /// 且不能递归登记目录链接指向的外部目标
+    #[test]
+    fn reboot_removal_expands_children_before_parents_and_skips_link_targets() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-reboot-order-{suffix}"));
+        let tree = root.join("tree");
+        let external = root.join("external");
+        std::fs::create_dir_all(tree.join("sub")).expect("创建测试目录失败");
+        std::fs::create_dir_all(&external).expect("创建外部目录失败");
+        std::fs::write(tree.join("a.bin"), b"a").expect("写入文件失败");
+        std::fs::write(tree.join("sub").join("b.bin"), b"b").expect("写入文件失败");
+        std::fs::write(external.join("keep.bin"), b"keep").expect("写入外部文件失败");
+        junction::create(&external, &tree.join("link")).expect("创建目录联接失败");
+
+        let ordered = collect_reboot_removal_paths(&tree);
+        let position = |path: &Path| {
+            ordered
+                .iter()
+                .position(|item| item == path)
+                .unwrap_or_else(|| panic!("缺少待删除路径: {}", path.display()))
+        };
+        assert_eq!(ordered.last().map(PathBuf::as_path), Some(tree.as_path()), "根目录必须最后删除");
+        assert!(position(&tree.join("sub").join("b.bin")) < position(&tree.join("sub")), "子文件必须先于子目录");
+        assert!(position(&tree.join("sub")) < position(&tree), "子目录必须先于根目录");
+        assert!(position(&tree.join("a.bin")) < position(&tree));
+        assert!(
+            !ordered.iter().any(|path| path.starts_with(&external)),
+            "不能登记目录链接指向的外部目标"
+        );
+
+        // 目录链接本身只登记链接路径，不展开目标
+        let link_only = collect_reboot_removal_paths(&tree.join("link"));
+        assert_eq!(link_only, vec![tree.join("link")]);
+
+        std::fs::remove_dir(tree.join("link")).ok();
+        std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -272,14 +272,21 @@ fn preview_uninstall(input: uninstaller::UninstallInput) -> Result<uninstaller::
 }
 
 #[tauri::command]
-fn preview_force_remove(input: uninstaller::UninstallInput) -> Result<Vec<uninstaller::LeftoverItem>, String> {
-    uninstaller::preview_force_remove(input)
+async fn preview_force_remove(input: uninstaller::UninstallInput) -> Result<Vec<uninstaller::LeftoverItem>, String> {
+    // 预览会递归统计安装目录体积，放到阻塞线程池避免大目录阻塞主线程。
+    tauri::async_runtime::spawn_blocking(move || uninstaller::preview_force_remove(input))
+        .await
+        .map_err(|error| crate::localized_format!("强制删除预览线程异常: {}",
+            "Force removal preview worker failed: {}", error))?
 }
 
 #[tauri::command]
-fn force_remove_application(input: uninstaller::UninstallInput) -> Result<uninstaller::UninstallResult, String> {
+async fn force_remove_application(input: uninstaller::UninstallInput) -> Result<uninstaller::UninstallResult, String> {
     let install_location = input.install_location.clone();
-    let result = uninstaller::force_remove_application(input)?;
+    let result = tauri::async_runtime::spawn_blocking(move || uninstaller::force_remove_application(input))
+        .await
+        .map_err(|error| crate::localized_format!("强制删除线程异常: {}",
+            "Force removal worker failed: {}", error))??;
     // 强删成功后从缓存中移除，避免显示已不存在的应用
     if result.success && result.application_removed {
         if let Some(ref loc) = install_location {
@@ -316,10 +323,20 @@ async fn scan_app_residue(
 }
 
 #[tauri::command]
-fn execute_cleanup(
-    items: Vec<String>, app_name: Option<String>, publisher: Option<String>,
+async fn execute_cleanup(
+    items: Vec<String>,
+    app_name: Option<String>,
+    publisher: Option<String>,
+    install_location: Option<String>,
+    use_recycle_bin: Option<bool>,
 ) -> Result<uninstaller::CleanupResult, String> {
-    uninstaller::execute_cleanup(items, app_name, publisher)
+    // 残留清理可能涉及大目录删除、takeown/icacls 回退，放到阻塞线程池避免界面假死
+    tauri::async_runtime::spawn_blocking(move || {
+        uninstaller::execute_cleanup(items, app_name, publisher, install_location, use_recycle_bin)
+    })
+    .await
+    .map_err(|error| crate::localized_format!("残留清理线程异常: {}",
+        "Cleanup worker failed: {}", error))?
 }
 
 // ============================================================================

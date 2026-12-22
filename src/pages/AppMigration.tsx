@@ -1130,6 +1130,9 @@ export default function AppMigration({ visible }: { visible: boolean }) {
         items: selectedPaths,
         appName: cleanupTargetAppName || null,
         publisher: cleanupTargetPublisher,
+        // 服务/任务归属校验和 CLSID 注册项清理都需要安装目录作为强证据
+        installLocation: processTargetApp?.install_location || null,
+        useRecycleBin: readLocalUserSettings().useRecycleBin,
       });
 
       if (result.success) {

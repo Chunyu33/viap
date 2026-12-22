@@ -98,6 +98,27 @@ pub(crate) fn match_packages<'a>(
         .collect()
 }
 
+/// 从 PackageFullName 推导包家族名（`Name_PublisherId`），用于定位 `%LOCALAPPDATA%\Packages` 数据目录。
+/// 包全名带版本/架构，不能直接当包数据目录名。
+pub(crate) fn package_family_name(package: &AppxPackage) -> Option<String> {
+    let full = package.package_full_name.trim();
+    let (name, _) = full.split_once('_')?;
+    let publisher_id = full.rsplit('_').next()?;
+    if name.is_empty() || publisher_id.is_empty() {
+        return None;
+    }
+    // 结果会作为单个目录名拼接，拒绝任何分隔符/越界字符
+    let valid_segment = |value: &str, allow_dot: bool| {
+        value.chars().all(|ch| {
+            ch.is_ascii_alphanumeric() || (allow_dot && matches!(ch, '.' | '-'))
+        })
+    };
+    if !valid_segment(name, true) || !valid_segment(publisher_id, false) {
+        return None;
+    }
+    Some(format!("{}_{}", name, publisher_id))
+}
+
 /// 从 `...\WindowsApps\<PackageFullName>\...` 形式的路径中取出包全名
 fn package_full_name_from_location(location: &Path) -> Option<String> {
     let text = location.to_string_lossy();
@@ -257,6 +278,21 @@ mod tests {
         // 名字太短时不做匹配，避免命中一堆包
         assert!(match_packages(&packages, "a", None).is_empty());
         assert!(match_packages(&packages, "unrelated-app", None).is_empty());
+    }
+
+    #[test]
+    fn derives_package_family_name_for_data_folder() {
+        let packages = sample_packages();
+        assert_eq!(
+            package_family_name(&packages[0]).as_deref(),
+            Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe")
+        );
+        let invalid = AppxPackage {
+            name: "A".to_string(),
+            package_full_name: r"A_1.0_x64__..\evil".to_string(),
+            install_location: String::new(),
+        };
+        assert!(package_family_name(&invalid).is_none(), "含路径分隔符的包名必须拒绝");
     }
 
     #[test]
