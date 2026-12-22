@@ -192,3 +192,99 @@
   border-top: 1px solid var(--border-color);
   background: var(--bg-modal-footer);
 }
+
+/* ========== 残留扫描加载态 ========== */
+/* 扫描没有具体进度数据，用「涟漪 + 扫描线 + 不确定进度条」表达正在工作 */
+.cleanup-scan-visual {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cleanup-scan-ring {
+  position: absolute;
+  inset: 13px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 60%, transparent);
+  opacity: 0;
+  animation: cleanupScanRipple 2.1s ease-out infinite;
+}
+
+.cleanup-scan-ring-delay {
+  animation-delay: 1.05s;
+}
+
+.cleanup-scan-core {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 17px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-primary) 26%, transparent);
+}
+
+/* 自上而下的扫描线：覆盖在图标上，让等待有方向感 */
+.cleanup-scan-core::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 10px;
+  height: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 70%, transparent);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--color-primary) 45%, transparent);
+  animation: cleanupScanBeam 1.8s ease-in-out infinite;
+}
+
+.cleanup-scan-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  color: var(--color-primary);
+}
+
+.cleanup-scan-dots i {
+  display: block;
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.25;
+  animation: cleanupScanDot 1.1s ease-in-out infinite;
+}
+
+.cleanup-scan-dots i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.cleanup-scan-dots i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.cleanup-scan-bar {
+  width: min(240px, 80%);
+  height: 5px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text-tertiary) 22%, transparent);
+}
+
+.cleanup-scan-bar span {
+  display: block;
+  width: 36%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-primary);
+  /* 线性匀速：大部分时间滑块都在可视范围内，避免缓动在两端停留导致“看着不动” */
+  animation: cleanupScanSlide 1.25s linear infinite;
+}

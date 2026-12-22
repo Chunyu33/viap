@@ -209,15 +209,29 @@ export default function CleanupModal({
       ) : undefined}
     >
       {scanning ? (
-        <div className="py-12 flex flex-col items-center justify-center gap-4">
-          <ScanSearch className="w-8 h-8 animate-pulse" style={{ color: 'var(--color-primary)' }} />
-          <div className="text-center">
-            <p className="text-[13px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-              {uiText("正在扫描残留文件...")}
-            </p>
-            <p className="text-[11px] mt-1" style={{ color: 'var(--text-tertiary)' }}>
-              {uiText("检测 AppData / LocalAppData / ProgramData 及注册表")}
-            </p>
+        <div className="py-10 px-4 flex flex-col items-center justify-center text-center">
+          {/* 扫描等待态：外层涟漪 + 图标上的扫描线 + 不确定进度条，
+              在拿不到具体扫描进度时持续给出“仍在工作”的视觉反馈 */}
+          <div className="cleanup-scan-visual" aria-hidden="true">
+            <span className="cleanup-scan-ring" />
+            <span className="cleanup-scan-ring cleanup-scan-ring-delay" />
+            <span className="cleanup-scan-core">
+              <ScanSearch className="w-7 h-7" />
+            </span>
+          </div>
+          <p className="mt-4 text-[13px] font-medium flex items-center justify-center" style={{ color: 'var(--text-primary)' }}>
+            {uiText("正在扫描残留文件")}
+            <span className="cleanup-scan-dots" aria-hidden="true"><i /><i /><i /></span>
+          </p>
+          <p className="mt-1.5 text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+            {uiText("检测 AppData / LocalAppData / ProgramData 及注册表")}
+          </p>
+          <div
+            className="cleanup-scan-bar mt-4"
+            role="progressbar"
+            aria-label={uiText("正在扫描残留文件...")}
+          >
+            <span />
           </div>
         </div>
       ) : items.length === 0 ? (
