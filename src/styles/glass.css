@@ -412,3 +412,72 @@ html.glass textarea {
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
+
+/* ========== 7. 卸载报告弹窗（密集文字面板） ==========
+   普通弹窗的 60% 白玻璃在浅色下会与暗遮罩合成灰底（实测约 #c8cbd4）：
+   11–12px 的三级文字、语义色和「查看可复制报告」几乎糊成一片，也没有玻璃层次。
+   仅对报告弹窗覆盖面板底色与文字/语义色 token，不牵动其它弹窗的既有观感。 */
+html.glass[data-theme="light"] .glass-panel.uninstall-report-panel {
+  /* 提亮面板：压在遮罩上仍是半透明玻璃，但正文对比度回到可读区间 */
+  --bg-modal-panel: rgba(255, 255, 255, 0.78);
+  /* 灰玻璃背景上原三级文字（#9CA3AF）对比度约 1.5:1，压深到可读的蓝灰 */
+  --text-secondary: #334155;
+  --text-tertiary: #4F5B6D;
+  /* 语义色同步压深，避免 11–12px 的绿色/橙色指标在浅灰底上发虚 */
+  --color-primary: #047857;
+  --color-primary-light: rgba(4, 120, 87, 0.12);
+  --color-success: #065F46;
+  --color-warning: #92400E;
+}
+
+html.glass[data-theme="dark"] .glass-panel.uninstall-report-panel {
+  --bg-modal-panel: rgba(24, 30, 41, 0.78);
+  /* 深色面板上原三级文字（#5C5C5C）几乎与底色融为一体 */
+  --text-secondary: #B7C0CE;
+  --text-tertiary: #8893A6;
+}
+
+/* 卡片玻璃层：继承 --border-color 会在玻璃面板上接近透明，
+   这里用内高光 + 更亮的半透明填充把分组从面板里“抬”出来。 */
+html.glass .uninstall-report-panel .report-card {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+html.glass[data-theme="light"] .uninstall-report-panel .report-card {
+  border-color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+/* 内嵌区域反向下沉一层：卡片的辅助信息区用略深的半透明底，与卡片拉开层次 */
+html.glass .uninstall-report-panel .report-well {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+html.glass[data-theme="light"] .uninstall-report-panel .report-well {
+  border-color: rgba(15, 23, 42, 0.06);
+  background: rgba(15, 23, 42, 0.045);
+}
+
+html.glass .uninstall-report-panel .report-divider {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+html.glass[data-theme="light"] .uninstall-report-panel .report-divider {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+/* 玻璃底栏：保持透明底（--bg-modal-footer 在玻璃下已归零），
+   只把分隔线换成与卡片描边同档的淡线，让面板仍是一整块玻璃 */
+html.glass .uninstall-report-panel .report-footer {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+
+html.glass[data-theme="light"] .uninstall-report-panel .report-footer {
+  border-top-color: rgba(15, 23, 42, 0.07);
+}

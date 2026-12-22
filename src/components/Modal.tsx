@@ -35,6 +35,8 @@ interface ModalProps {
    * 需要自己控制滚动与布局的弹窗（例如内容区滚动、底栏固定）传自己的组合。
    */
   bodyClassName?: string;
+  /** 追加到面板外壳的类名：供特定弹窗在液态玻璃外观下微调自身玻璃层次与文字对比度 */
+  panelClassName?: string;
 }
 
 export default function Modal({
@@ -48,6 +50,7 @@ export default function Modal({
   maxHeight = 'min(640px, calc(100vh - 80px))',
   closeOnOverlay = true,
   bodyClassName = 'flex-1 overflow-y-auto px-5 py-4',
+  panelClassName,
 }: ModalProps) {
   const [mounted, setMounted] = useState(false);
   const [show, setShow] = useState(false);
@@ -121,7 +124,7 @@ export default function Modal({
       onClick={closeOnOverlay ? handleClose : undefined}
     >
       <div
-        className="rounded-xl flex flex-col overflow-hidden glass-panel"
+        className={`rounded-xl flex flex-col overflow-hidden glass-panel${panelClassName ? ` ${panelClassName}` : ''}`}
         style={panelStyle}
         onClick={(e) => e.stopPropagation()}
       >

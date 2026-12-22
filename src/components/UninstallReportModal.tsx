@@ -4,12 +4,19 @@ import { uiText } from '../i18n';
 // 卸载流程结束后给出"前后对比"：列表里已知的安装体积、本次实际释放的空间、
 // 仍然残留的项目、以及需要用户自行处理的系统痕迹（服务/驱动/计划任务）。
 // 报告文本可一键复制，方便用户留档或在反馈问题时提供现场信息。
+//
+// 布局按"概览 → 提示 → 对比 → 痕迹 → 原始文本"分层：概览把应用身份与三项体积
+// 合到一张卡片里，其余信息各自成卡，底栏固定在面板底部，内容再长也不会把操作按钮顶走。
 
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { AlertTriangle, Check, ClipboardCopy, FolderOpen, GitCompare, HardDrive, Save, Server } from 'lucide-react';
+import {
+  AlertTriangle, Check, ClipboardCopy, FolderOpen, GitCompare, LoaderCircle, Save, Server,
+} from 'lucide-react';
 import Modal from './Modal';
-import type { SaveReportOutcome, SystemTrace, UninstallReportData } from '../types';
+import type {
+  SaveReportOutcome, SnapshotDiffEntry, SystemTrace, UninstallReportData,
+} from '../types';
 
 interface UninstallReportModalProps {
   isOpen: boolean;
@@ -117,6 +124,89 @@ function buildReportText(data: UninstallReportData): string {
   return lines.join('\n');
 }
 
+/** 概览指标：数字统一用等宽数字，避免字数变化导致列跳动 */
+function Metric({ label, value, tone = 'default' }: {
+  label: string;
+  value: string;
+  tone?: 'default' | 'success';
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>{label}</p>
+      <p
+        className="mt-1 font-semibold tabular-nums leading-tight break-words"
+        style={{
+          fontSize: 'calc(var(--font-size-base) + 5px)',
+          color: tone === 'success' ? 'var(--color-success)' : 'var(--text-primary)',
+        }}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+/** 对比卡片里的单格统计 */
+function DiffStat({ label, value, tone }: {
+  label: string;
+  value: number;
+  tone: 'success' | 'warning' | 'muted';
+}) {
+  const color = tone === 'success'
+    ? 'var(--color-success)'
+    : tone === 'warning'
+      ? 'var(--color-warning)'
+      : 'var(--text-primary)';
+  return (
+    <div className="report-well px-3 py-2">
+      <p className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>{label}</p>
+      <p
+        className="mt-0.5 font-semibold tabular-nums leading-tight"
+        style={{ fontSize: 'calc(var(--font-size-base) + 3px)', color }}
+      >
+        {value}
+      </p>
+    </div>
+  );
+}
+
+/** 提示条：半透明色底随主题变化，不破坏玻璃面板的一致性 */
+function Notice({ tone, children }: {
+  tone: 'warning' | 'danger' | 'info' | 'success';
+  children: ReactNode;
+}) {
+  const palette = {
+    warning: { color: 'var(--color-warning)', background: 'color-mix(in srgb, var(--color-warning) 14%, transparent)' },
+    danger: { color: 'var(--color-danger)', background: 'color-mix(in srgb, var(--color-danger) 14%, transparent)' },
+    info: { color: 'var(--text-secondary)', background: 'color-mix(in srgb, var(--color-primary) 14%, transparent)' },
+    success: { color: 'var(--color-success)', background: 'color-mix(in srgb, var(--color-success) 14%, transparent)' },
+  }[tone];
+  return (
+    <div className="rounded-lg px-3.5 py-2.5 text-[12px] leading-relaxed" style={palette}>
+      {children}
+    </div>
+  );
+}
+
+/** 前后对比条目：分组名弱化、名称用正文色，长路径换行而不是截断 */
+function EntryList({ entries, maxShown }: { entries: SnapshotDiffEntry[]; maxShown: number }) {
+  return (
+    <div className="report-well mt-2 max-h-[132px] overflow-y-auto py-1.5 text-[12px] leading-relaxed">
+      {entries.slice(0, maxShown).map((entry, index) => (
+        <div key={`${entry.group}-${entry.name}-${index}`} className="flex gap-2 px-3 py-0.5">
+          <span className="flex-shrink-0 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>[{entry.group}]</span>
+          <span className="min-w-0 break-all" style={{ color: 'var(--text-primary)' }}>
+            {entry.name}
+            {entry.confidence === 'uncertain' && (
+              <span style={{ color: 'var(--text-secondary)' }}>{uiText("（归属待确认）")}</span>
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function UninstallReportModal({ isOpen, onClose, data }: UninstallReportModalProps) {
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -163,128 +253,154 @@ export default function UninstallReportModal({ isOpen, onClose, data }: Uninstal
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={uiText("卸载报告")} width={560}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={uiText("卸载报告")}
+      width={600}
+      panelClassName="uninstall-report-panel"
+      bodyClassName="uninstall-report flex-1 overflow-y-auto px-5 py-4"
+      footer={data ? (
+        <div className="report-footer flex items-center justify-end gap-2 px-5 py-3">
+          <button className="btn h-8 text-[12px]" onClick={handleCopy}>
+            {copied ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
+            {copied ? uiText("已复制") : uiText("复制报告")}
+          </button>
+          <button className="btn h-8 text-[12px]" onClick={handleSave} disabled={saving}>
+            {saving ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            {saving ? uiText("保存中...") : uiText("保存报告")}
+          </button>
+          <button className="btn btn-primary h-8 text-[12px]" onClick={onClose}>{uiText("完成")}</button>
+        </div>
+      ) : undefined}
+    >
       {data && (
-        <div className="flex flex-col gap-3 text-[12px]">
-          <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-panel-block)' }}>
-            <p style={{ color: 'var(--text-primary)' }}>{data.appName}</p>
-            <p className="mt-1 break-all" style={{ color: 'var(--text-tertiary)' }}>{data.installLocation || uiText("未知安装目录")}</p>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)' }}>
-              <p className="flex items-center gap-1" style={{ color: 'var(--text-tertiary)' }}>
-                <HardDrive className="w-3 h-3" />{uiText("卸载前占用")}
-              </p>
-              <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {formatBytes(footprint ? footprint.before : data.estimatedBytes)}
-              </p>
+        <div className="flex flex-col gap-3">
+          {/* 概览：应用身份 + 三项体积指标合并展示，避免连续四个同权重小卡片 */}
+          <section className="report-card px-4 py-3.5">
+            <p className="text-[14px] font-semibold leading-snug break-all" style={{ color: 'var(--text-primary)' }}>
+              {data.appName}
+            </p>
+            <p className="mt-1 flex items-start gap-1.5 text-[12px] leading-relaxed break-all" style={{ color: 'var(--text-secondary)' }}>
+              <FolderOpen className="w-3.5 h-3.5 mt-[3px] flex-shrink-0" style={{ color: 'var(--text-tertiary)' }} />
+              <span>{data.installLocation || uiText("未知安装目录")}</span>
+            </p>
+            <div className="report-divider my-3" />
+            <div className="grid grid-cols-3 gap-3">
+              <Metric
+                label={uiText("卸载前占用")}
+                value={formatBytes(footprint ? footprint.before : data.estimatedBytes)}
+              />
+              <Metric
+                label={uiText("现在占用")}
+                value={footprint ? formatBytes(footprint.after) : uiText("未知")}
+              />
+              <Metric
+                label={uiText("已释放")}
+                value={formatBytes(footprint ? footprint.released : data.uninstallFreedBytes + data.cleanupFreedBytes)}
+                tone="success"
+              />
             </div>
-            <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)' }}>
-              <p style={{ color: 'var(--text-tertiary)' }}>{uiText("现在占用")}</p>
-              <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--text-primary)' }}>
-                {footprint ? formatBytes(footprint.after) : uiText("未知")}
-              </p>
-            </div>
-            <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)' }}>
-              <p style={{ color: 'var(--text-tertiary)' }}>{uiText("已释放")}</p>
-              <p className="mt-1 text-[14px] font-semibold" style={{ color: 'var(--color-success)' }}>
-                {formatBytes(footprint ? footprint.released : data.uninstallFreedBytes + data.cleanupFreedBytes)}
-              </p>
-            </div>
-          </div>
+          </section>
 
           {/* 清理删除量单独说明：安装目录内的部分已经体现在上面的差值里，不能重复相加 */}
           {data.cleanupFreedBytes > 0 && (
-            <p className="text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
-              {uiText("残留清理另删除")} {formatBytes(data.cleanupFreedBytes)}{uiText("（位于安装目录内的部分已计入差值）")}
+            <p className="px-1 text-[12px] leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              {uiText("残留清理另删除")}{' '}
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{formatBytes(data.cleanupFreedBytes)}</span>
+              {uiText("（位于安装目录内的部分已计入差值）")}
             </p>
           )}
 
           {data.storePackage && (
-            <p className="rounded px-3 py-2" style={{ background: 'var(--color-primary-light)', color: 'var(--text-secondary)' }}>
-              {uiText("MS Store 应用：")}{data.storePackage.package_full_name}
-            </p>
+            <Notice tone="info">
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>{uiText("MS Store 应用：")}</span>
+              <span className="break-all">{data.storePackage.package_full_name}</span>
+            </Notice>
           )}
 
           {data.scheduledForReboot.length > 0 && (
-            <p className="rounded px-3 py-2" style={{ background: 'var(--color-warning-light)', color: 'var(--color-warning)' }}>
-              <AlertTriangle className="w-3.5 h-3.5 inline mr-1" />
-              {data.scheduledForReboot.length} {uiText("项文件被占用，已安排在下次重启时自动删除。")}
-            </p>
+            <Notice tone="warning">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span>{data.scheduledForReboot.length} {uiText("项文件被占用，已安排在下次重启时自动删除。")}</span>
+              </div>
+            </Notice>
           )}
 
           {data.failedItems.length > 0 && (
-            <div className="rounded px-3 py-2" style={{ background: 'var(--color-danger-light)', color: 'var(--color-danger)' }}>
-              <p>{data.failedItems.length} {uiText("项未能删除（可尝试以管理员身份重试）：")}</p>
-              <div className="mt-1 max-h-[90px] overflow-y-auto text-[11px]">
-                {data.failedItems.map((item, index) => <div key={index} className="break-all">· {item}</div>)}
+            <Notice tone="danger">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                <span className="font-medium">{data.failedItems.length} {uiText("项未能删除（可尝试以管理员身份重试）：")}</span>
               </div>
-            </div>
+              <div className="mt-1.5 max-h-[96px] overflow-y-auto pl-6 text-[12px] leading-relaxed">
+                {data.failedItems.map((item, index) => (
+                  <div key={index} className="break-all">· {item}</div>
+                ))}
+              </div>
+            </Notice>
           )}
 
           {diff?.has_snapshot && (
-            <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)' }}>
-              <p className="flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-                <GitCompare className="w-3 h-3" />{uiText("卸载前后对比")}
+            <section className="report-card px-4 py-3.5">
+              <p className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+                <GitCompare className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
+                {uiText("卸载前后对比")}
               </p>
-              <div className="mt-1 grid grid-cols-3 gap-2 text-[11px]">
-                <span style={{ color: 'var(--color-success)' }}>{uiText("消失")} {diff.disappeared.length}</span>
-                <span style={{ color: 'var(--color-warning)' }}>{uiText("新增")} {diff.appeared.length}</span>
-                <span style={{ color: 'var(--text-tertiary)' }}>{uiText("仍在")} {diff.remaining.length}</span>
+              <div className="mt-2.5 grid grid-cols-3 gap-2">
+                <DiffStat label={uiText("消失")} value={diff.disappeared.length} tone="success" />
+                <DiffStat label={uiText("新增")} value={diff.appeared.length} tone="warning" />
+                <DiffStat label={uiText("仍在")} value={diff.remaining.length} tone="muted" />
               </div>
 
               {diff.appeared.length > 0 && (
-                <div className="mt-2 text-[11px]">
-                  <p style={{ color: 'var(--text-secondary)' }}>{uiText("卸载期间新出现（可作残留线索，归属需人工确认）：")}</p>
-                  <div className="mt-1 max-h-[90px] overflow-y-auto" style={{ color: 'var(--text-tertiary)' }}>
-                    {diff.appeared.slice(0, 20).map((entry) => (
-                      <div key={`${entry.group}-${entry.name}`} className="break-all">
-                        · [{entry.group}] {entry.name}
-                        {entry.confidence === 'uncertain' && <span>{uiText("（归属待确认）")}</span>}
-                      </div>
-                    ))}
-                  </div>
+                <div className="mt-3">
+                  <p className="text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                    {uiText("卸载期间新出现（可作残留线索，归属需人工确认）：")}
+                  </p>
+                  <EntryList entries={diff.appeared} maxShown={20} />
                 </div>
               )}
 
               {diff.disappeared.length > 0 && (
-                <details className="mt-2 text-[11px]">
-                  <summary className="cursor-pointer" style={{ color: 'var(--text-tertiary)' }}>
+                <details className="mt-2.5">
+                  <summary className="cursor-pointer select-none text-[12px]" style={{ color: 'var(--text-secondary)' }}>
                     {uiText("查看被删除的 {0} 项", diff.disappeared.length)}
                   </summary>
-                  <div className="mt-1 max-h-[90px] overflow-y-auto" style={{ color: 'var(--text-tertiary)' }}>
-                    {diff.disappeared.slice(0, 30).map((entry) => (
-                      <div key={`${entry.group}-${entry.name}`} className="break-all">· [{entry.group}] {entry.name}</div>
-                    ))}
-                  </div>
+                  <EntryList entries={diff.disappeared} maxShown={30} />
                 </details>
               )}
 
               {diff.appeared.length === 0 && diff.disappeared.length === 0 && (
-                <p className="mt-1 text-[11px]" style={{ color: 'var(--text-tertiary)' }}>
+                <p className="mt-2.5 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
                   {uiText("标准位置与安装目录均无变化")}
                 </p>
               )}
-            </div>
+            </section>
           )}
 
-          <div className="rounded border px-3 py-2" style={{ borderColor: 'var(--border-color)' }}>
-            <p className="flex items-center gap-1" style={{ color: 'var(--text-secondary)' }}>
-              <Server className="w-3 h-3" />{uiText("系统痕迹（需手动处理）")}
+          <section className="report-card px-4 py-3.5">
+            <p className="flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: 'var(--text-primary)' }}>
+              <Server className="w-4 h-4" style={{ color: 'var(--text-secondary)' }} />
+              {uiText("系统痕迹（需手动处理）")}
             </p>
             {data.systemTraces.length === 0 ? (
-              <p className="mt-1" style={{ color: 'var(--text-tertiary)' }}>{uiText("未检测到服务 / 驱动 / 计划任务")}</p>
+              <p className="mt-2 text-[12px]" style={{ color: 'var(--text-secondary)' }}>
+                {uiText("未检测到服务 / 驱动 / 计划任务")}
+              </p>
             ) : (
-              <div className="mt-1 flex flex-col gap-1">
+              <div className="mt-2 flex flex-col gap-1.5 text-[12px] leading-relaxed">
                 {(['service', 'driver', 'task'] as const).map((kind) => {
                   const items = groups[kind];
                   if (!items || items.length === 0) return null;
                   const label = kind === 'service' ? uiText("服务") : kind === 'driver' ? uiText("驱动") : uiText("计划任务");
                   return (
-                    <div key={kind}>
-                      <span style={{ color: 'var(--text-secondary)' }}>{label} {items.length} {uiText("个：")}</span>
-                      <span className="break-all" style={{ color: 'var(--text-tertiary)' }}>
+                    <div key={kind} className="flex gap-2">
+                      <span className="flex-shrink-0 font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {label} {items.length} {uiText("个：")}
+                      </span>
+                      <span className="min-w-0 break-all" style={{ color: 'var(--text-secondary)' }}>
                         {items.map(trace => trace.name).join(uiText("、"))}
                       </span>
                     </div>
@@ -292,40 +408,33 @@ export default function UninstallReportModal({ isOpen, onClose, data }: Uninstal
                 })}
               </div>
             )}
-          </div>
+          </section>
 
-          <details>
-            <summary className="cursor-pointer text-[11px]" style={{ color: 'var(--text-tertiary)' }}>{uiText("查看可复制报告")}</summary>
+          <details className="report-card px-4 py-3">
+            <summary className="cursor-pointer select-none text-[12px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+              {uiText("查看可复制报告")}
+            </summary>
             <pre
-              className="mt-2 max-h-[160px] overflow-auto rounded px-2 py-2 text-[11px] whitespace-pre-wrap break-all"
-              style={{ background: 'var(--bg-panel-block)', color: 'var(--text-secondary)' }}
+              className="report-well mt-2.5 max-h-[200px] overflow-auto px-3 py-2.5 text-[11px] leading-[1.7] whitespace-pre-wrap break-all select-text"
+              style={{
+                fontFamily: "'Cascadia Mono', Consolas, 'SFMono-Regular', monospace",
+                color: 'var(--text-secondary)',
+              }}
             >
               {reportText}
             </pre>
           </details>
 
           {savedPath && (
-            <p className="rounded px-3 py-2 text-[11px] break-all" style={{ background: 'var(--color-success-light)', color: 'var(--color-success)' }}>
-              {uiText("报告已保存：")}{savedPath}
-            </p>
+            <Notice tone="success">
+              {uiText("报告已保存：")}<span className="break-all">{savedPath}</span>
+            </Notice>
           )}
           {saveError && (
-            <p className="rounded px-3 py-2 text-[11px] break-all" style={{ background: 'var(--color-danger-light)', color: 'var(--color-danger)' }}>
-              {uiText("保存报告失败：")}{saveError}
-            </p>
+            <Notice tone="danger">
+              {uiText("保存报告失败：")}<span className="break-all">{saveError}</span>
+            </Notice>
           )}
-
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button className="btn h-8 text-[12px]" onClick={handleCopy}>
-              {copied ? <Check className="w-3.5 h-3.5" /> : <ClipboardCopy className="w-3.5 h-3.5" />}
-              {copied ? uiText("已复制") : uiText("复制报告")}
-            </button>
-            <button className="btn h-8 text-[12px]" onClick={handleSave} disabled={saving}>
-              {saving ? <FolderOpen className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-              {saving ? uiText("保存中...") : uiText("保存报告")}
-            </button>
-            <button className="btn btn-primary h-8 text-[12px]" onClick={onClose}>{uiText("完成")}</button>
-          </div>
         </div>
       )}
     </Modal>

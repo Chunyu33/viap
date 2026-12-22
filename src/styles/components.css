@@ -164,3 +164,31 @@
   background: var(--color-success-light);
   color: var(--color-success);
 }
+
+/* ========== 卸载报告弹窗 ========== */
+/* 信息卡片：普通模式沿用 1px 边框 + 面板底色；
+   液态玻璃外观下由 glass.css 接管为带内高光的半透明玻璃层。 */
+.report-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--bg-panel-block);
+}
+
+/* 卡片内嵌区域（删除清单、原始报告文本、对比数字格）：比卡片再下沉一层 */
+.report-well {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+/* 卡片内分区线：玻璃外观下 --border-color 接近透明，需要单独一条可见细线 */
+.report-divider {
+  height: 1px;
+  background: var(--border-color);
+}
+
+/* 弹窗底栏：按钮固定在滚动区外，普通模式沿用既有底栏配色 */
+.report-footer {
+  border-top: 1px solid var(--border-color);
+  background: var(--bg-modal-footer);
+}
