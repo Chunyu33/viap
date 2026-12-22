@@ -106,7 +106,7 @@ function setCachedStatus(id: string, status: LinkStatus) {
 }
 
 function HistoryRow({
-  record, onRestore, isRestoring, restoreProgress, linkStatus, onCleanup, onRemigrate, onOpenPath, onContextMenu,
+  record, onRestore, isRestoring, restoreProgress, linkStatus, onCleanup, onOpenPath, onContextMenu, onMore,
 }: {
   record: MigrationRecord;
   onRestore: (id: string, recordType: string) => void;
@@ -114,11 +114,12 @@ function HistoryRow({
   restoreProgress?: number;
   linkStatus: LinkStatus;
   onCleanup?: (id: string) => void;
-  onRemigrate?: (id: string) => void;
   /** 打开路径所在文件夹 */
   onOpenPath: (path: string) => void;
   /** 右键菜单：交由页面统一用固定定位渲染 */
   onContextMenu?: (record: MigrationRecord, position: { x: number; y: number }) => void;
+  /** 行内「更多」按钮：弹出重新迁移/删除记录菜单，由页面统一渲染 */
+  onMore?: (record: MigrationRecord, position: { x: number; y: number }) => void;
 }) {
   const isLargeFolder = record.record_type === 'LargeFolder';
   const [expanded, setExpanded] = useState(false);
@@ -206,27 +207,43 @@ function HistoryRow({
           {formatSize(record.size)}
         </span>
 
-        {/* action: 可修复 → 重新迁移 + 清理, 数据丢失 → 清理, 正常 → 恢复 */}
+        {/* action: 可修复 → 更多菜单(重新迁移/删除记录) + 清理, 数据丢失 → 清理, 正常 → 恢复 */}
         {linkStatus === 'broken_fixable' ? (
           <>
-            <button
-              onClick={e => { e.stopPropagation(); onRemigrate?.(record.id); }}
-              disabled={isRestoring}
-              className="btn btn-sm h-6 text-[11px] flex-shrink-0"
-              style={isRestoring ? {
-                // 重新迁移进度直接绘制在按钮底色中，保持历史列表列宽稳定。
-                background: `linear-gradient(to right, var(--color-primary-light) 0%, var(--color-primary-light) ${Math.round(restoreProgress ?? 0)}%, transparent ${Math.round(restoreProgress ?? 0)}%)`,
-                borderColor: 'var(--color-primary)',
-                color: 'var(--color-primary)',
-              } : {
-                color: 'var(--color-primary)',
-                borderColor: 'var(--color-primary)',
-              }}
-              title={uiText("应用更新或手动改动导致链接失效，将原路径当前内容重新迁移到目标位置并重建链接")}
-            >
-              {isRestoring ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
-              {isRestoring ? `${Math.round(restoreProgress ?? 0)}%` : uiText("重新迁移")}
-            </button>
+            {isRestoring ? (
+              <button
+                disabled
+                className="btn btn-sm h-6 text-[11px] flex-shrink-0"
+                style={{
+                  // 重新迁移进度直接绘制在按钮底色中，保持历史列表列宽稳定。
+                  background: `linear-gradient(to right, var(--color-primary-light) 0%, var(--color-primary-light) ${Math.round(restoreProgress ?? 0)}%, transparent ${Math.round(restoreProgress ?? 0)}%)`,
+                  borderColor: 'var(--color-primary)',
+                  color: 'var(--color-primary)',
+                }}
+                title={uiText("应用更新或手动改动导致链接失效，将原路径当前内容重新迁移到目标位置并重建链接")}
+              >
+                <Loader2 className="w-3 h-3 animate-spin" />
+                {`${Math.round(restoreProgress ?? 0)}%`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={e => {
+                  e.stopPropagation();
+                  // 菜单按 140px 宽右对齐到按钮下方，超出视口时由 ContextMenu 自动翻转
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  onMore?.(record, { x: Math.max(8, rect.right - 140), y: rect.bottom + 4 });
+                }}
+                className="btn btn-sm h-6 text-[11px] flex-shrink-0"
+                style={{ color: 'var(--color-primary)', borderColor: 'var(--color-primary)' }}
+                title={uiText("更多操作")}
+                aria-label={uiText("更多操作")}
+                aria-haspopup="menu"
+              >
+                {uiText("操作")}
+                <ChevronDown className="w-3 h-3" />
+              </button>
+            )}
             <button
               onClick={e => { e.stopPropagation(); onCleanup?.(record.id); }}
               disabled={isRestoring}
@@ -366,7 +383,8 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
   const [linkRecoveryOpen, setLinkRecoveryOpen] = useState(false);
   const [sizeScanRunning, setSizeScanRunning] = useState(false);
   // 右键菜单与删除确认
-  const [rowMenu, setRowMenu] = useState<{ record: MigrationRecord; x: number; y: number } | null>(null);
+  // 行菜单：右键只保留删除记录；行内「更多」按钮额外提供重新迁移
+  const [rowMenu, setRowMenu] = useState<{ record: MigrationRecord; x: number; y: number; mode: 'context' | 'more' } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MigrationRecord | null>(null);
   const [deleteBackupToo, setDeleteBackupToo] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -836,9 +854,9 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
                   restoreProgress={restoreProgressMap[record.id]}
                   linkStatus={linkStatuses[record.id] || 'unknown'}
                   onCleanup={handleCleanupBroken}
-                  onRemigrate={handleRemigrate}
                   onOpenPath={handleOpenPath}
-                  onContextMenu={(record, position) => setRowMenu({ record, ...position })} />
+                  onContextMenu={(record, position) => setRowMenu({ record, ...position, mode: 'context' })}
+                  onMore={(record, position) => setRowMenu({ record, ...position, mode: 'more' })} />
               ))
             )}
           </div>
@@ -888,6 +906,13 @@ export default function MigrationHistory({ visible: _visible }: { visible: boole
           y={rowMenu.y}
           onClose={() => setRowMenu(null)}
           items={[
+            // 「更多」按钮额外提供重新迁移；删除记录两条入口共用同一确认弹窗
+            ...(rowMenu.mode === 'more' ? [{
+              key: 'remigrate',
+              label: uiText("重新迁移"),
+              icon: <RefreshCw className="w-3 h-3" />,
+              onSelect: () => handleRemigrate(rowMenu.record.id),
+            }] : []),
             {
               key: 'delete',
               label: uiText("删除记录"),

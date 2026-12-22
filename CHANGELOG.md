@@ -5,6 +5,7 @@
 ## Unreleased
 
 - Fixed desktop, downloads, documents and other user folders showing English names such as Desktop and Downloads after migration; localized names stay in place, and folders migrated by earlier versions are repaired on the next launch.
+- Broken records in Migration History now have a More menu instead of a single Migrate again button, so you can choose to migrate again or delete the record.
 
 ## v1.4.1
 

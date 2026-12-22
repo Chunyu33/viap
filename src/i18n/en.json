@@ -689,6 +689,7 @@
   "链接失效，可重新迁移或清理": "Broken link. Migrate again or clean up.",
   "应用更新或手动改动导致链接失效，将原路径当前内容重新迁移到目标位置并重建链接": "The link was replaced by an update or manual change. Move the current contents of the original folder to the destination and rebuild the link.",
   "重新迁移": "Migrate again",
+  "更多操作": "More actions",
   "清理残留记录（不删除原路径数据）": "Remove stale record and keep files at the original path",
   "清理": "Clean up",
   "应用已卸载，没有可恢复的数据，清理记录": "App uninstalled. Remove the record since no data can be restored.",
