@@ -2,10 +2,12 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
-## Unreleased
+## v1.4.2
 
-- Fixed desktop, downloads, documents and other user folders showing English names such as Desktop and Downloads after migration; localized names stay in place, and folders migrated by earlier versions are repaired on the next launch.
-- Broken records in Migration History now have a More menu instead of a single Migrate again button, so you can choose to migrate again or delete the record.
+- Fixed desktop, downloads, documents, and other user folders showing English names after migration; previously migrated folders recover on the next launch.
+- Broken records in Migration History now use an Actions menu to migrate again or delete the record.
+- Force removal is more complete: locked files and their folders are deleted after the next restart; leftover scan covers updater folders, Store app data, shortcuts, startup entries, services, drivers, and scheduled tasks, all selectable for cleanup.
+- Leftover cleanup follows the Recycle Bin setting and no longer freezes the window on large folders; the uninstall report and leftover scan dialogs follow the liquid glass appearance with a clearer layout and a scanning animation.
 
 ## v1.4.1
 
