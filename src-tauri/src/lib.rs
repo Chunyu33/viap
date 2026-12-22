@@ -250,6 +250,18 @@ async fn repair_migrated_app_permissions() -> Result<migration::AclRepairReport,
             "Permission repair worker failed: {}", e))
 }
 
+/// 修复已迁移用户文件夹（桌面/下载/文档等）的显示名属性。
+///
+/// 旧版本迁移后的目录缺少只读属性，资源管理器不再读取 desktop.ini，
+/// 中文显示名退化成 Desktop/Downloads。每次启动幂等执行，只有几次 stat；
+/// 放到阻塞线程池，避免重定向到网络位置的用户目录拖慢界面启动。
+#[tauri::command]
+async fn repair_folder_display_attributes() -> u32 {
+    tauri::async_runtime::spawn_blocking(migration::repair_user_folder_display_attributes)
+        .await
+        .unwrap_or(0)
+}
+
 // ============================================================================
 // Tauri 命令 — 卸载（委托给 app_manager::uninstaller）
 // ============================================================================
@@ -507,6 +519,7 @@ pub fn run() {
             storage::history::get_migration_stats,
             // 迁移目录权限的一次性修复（旧版本迁移过的 Electron 应用缺沙箱读取权限）
             repair_migrated_app_permissions,
+            repair_folder_display_attributes,
             storage::history::start_recovered_size_scan,
             storage::history::export_history,
             storage::history::import_history,

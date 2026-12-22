@@ -40,9 +40,8 @@ pub(crate) fn restore_directory_with_progress(
 
     emit_progress(app_handle, task_id, 9.0, "linking", crate::i18n::text("正在移除原目录链接...", "Removing the directory link..."), 0, total_size);
     if crate::utils::is_junction(original_path) {
-        fs::remove_dir(original_path)
-            .map_err(|e| crate::localized_format!("删除目录链接失败: {}",
-                "Could not remove directory link: {}", e))?;
+        // 用户文件夹迁移后的链接带只读属性，统一走会先清属性的删除入口
+        crate::migration::remove_directory_link(original_path)?;
     } else if original_path.exists() {
         return Err(crate::localized_format!("原路径 {} 已存在且不是目录链接，拒绝恢复以保护数据。",
                 "Original path {} already exists as an ordinary folder. Restore stopped to protect its contents.",
@@ -100,6 +99,12 @@ pub(crate) fn restore_directory_with_progress(
     } else {
         None
     };
+
+    // 还原成功后原路径已是真实目录，会读取自己根部的 desktop.ini；
+    // 清理迁移时登记在父目录 desktop.ini 的本地化名称映射
+    if let Err(e) = crate::migration::unregister_localized_link_name(original_path) {
+        log_warn!("migration", "清理父目录本地化名称映射失败 {}: {}", original_path.display(), e);
+    }
 
     // 还原成功后清理历史残留备份（迁移时备份清理失败遗留的多余副本），
     // 仍被占用的文件标记为重启后自动删除

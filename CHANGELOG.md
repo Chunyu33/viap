@@ -2,6 +2,10 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
+## Unreleased
+
+- Fixed desktop, downloads, documents and other user folders showing English names such as Desktop and Downloads after migration; localized names stay in place, and folders migrated by earlier versions are repaired on the next launch.
+
 ## v1.4.1
 
 - NanoStat joins the More tools dialog: hardware monitoring with one-click memory release.

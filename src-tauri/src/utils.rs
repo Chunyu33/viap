@@ -87,6 +87,65 @@ pub(crate) fn normalize_extended_path_prefix(raw: &str) -> String {
 #[cfg(not(windows))]
 pub fn get_junction_target(_path: &Path) -> Option<String> { None }
 
+/// 资源管理器读取 desktop.ini 并显示本地化文件夹名所依赖的属性位：
+/// 只读 / 隐藏 / 系统。其余属性（压缩、加密、脱机等）不参与传递，
+/// 避免迁移时把无关状态带给目标目录。
+pub const SHELL_FOLDER_ATTRIBUTE_MASK: u32 = 0x0000_0001 | 0x0000_0002 | 0x0000_0004;
+
+/// 设置目标目录或其父目录 desktop.ini 生效所需的只读位
+pub const FILE_ATTRIBUTE_READONLY: u32 = 0x0000_0001;
+/// 隐藏 + 系统：desktop.ini 文件的标准属性，避免在资源管理器中露出
+pub const DESKTOP_INI_ATTRIBUTES: u32 = 0x0000_0002 | 0x0000_0004;
+
+/// 读取路径自身的 shell 相关属性（不跟随目录链接，读的是链接自身的元数据）。
+#[cfg(windows)]
+pub fn shell_folder_attributes(path: &Path) -> u32 {
+    use std::os::windows::fs::MetadataExt;
+    fs::symlink_metadata(path)
+        .map(|metadata| metadata.file_attributes() & SHELL_FOLDER_ATTRIBUTE_MASK)
+        .unwrap_or(0)
+}
+
+/// 非 Windows 平台没有 NTFS 目录属性，统一视为无属性。
+#[cfg(not(windows))]
+pub fn shell_folder_attributes(_path: &Path) -> u32 {
+    0
+}
+
+/// 把只读/隐藏/系统三个属性位写回路径自身，保留其余属性位不变。
+///
+/// Windows 的目录属性不会随跨盘复制保留，而资源管理器只有在目录带只读属性、
+/// 且目录内存在 desktop.ini 时才显示「桌面」「下载」这类本地化名称。
+/// 用 SetFileAttributesW 直接作用于路径本身：对目录链接改的是链接，
+/// 不会顺着链接改到目标目录（目标目录需要另外设置）。
+#[cfg(windows)]
+pub fn set_shell_folder_attributes(path: &Path, attributes: u32) -> Result<(), std::io::Error> {
+    use std::os::windows::fs::MetadataExt;
+    let current = fs::symlink_metadata(path)?.file_attributes();
+    let desired = (current & !SHELL_FOLDER_ATTRIBUTE_MASK) | (attributes & SHELL_FOLDER_ATTRIBUTE_MASK);
+    if desired == current {
+        return Ok(());
+    }
+    let wide = to_extended_length_wide(path);
+    let result = unsafe {
+        windows::Win32::Storage::FileSystem::SetFileAttributesW(
+            windows::core::PCWSTR(wide.as_ptr()),
+            windows::Win32::Storage::FileSystem::FILE_FLAGS_AND_ATTRIBUTES(desired),
+        )
+    };
+    if result.is_ok() {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+/// 非 Windows 平台没有目录属性可写，视为成功。
+#[cfg(not(windows))]
+pub fn set_shell_folder_attributes(_path: &Path, _attributes: u32) -> Result<(), std::io::Error> {
+    Ok(())
+}
+
 /// 权限无关的目录大小计算
 ///
 /// 使用 WalkDir 遍历，跳过无权限访问的文件/目录，只统计可读文件。

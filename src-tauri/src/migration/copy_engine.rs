@@ -44,14 +44,23 @@ pub(crate) struct CopyPlan {
     /// 只存相对路径而不是源/目标两份绝对路径：大目录（几十万文件）时
     /// 每个条目能省下一份长前缀，峰值内存明显下降。
     pub(crate) file_list: Vec<(PathBuf, u64)>,
-    /// 待创建的空目录（相对路径），保留它们避免应用依赖占位目录时异常
-    pub(crate) dir_list: Vec<PathBuf>,
+    /// 待创建的空目录（相对路径 + 需回填的目录属性），保留它们避免应用依赖占位目录时异常
+    pub(crate) dir_list: Vec<PlannedDirectory>,
     /// 待重建的目录链接（源目录内嵌套的联接 / 目录符号链接）
     pub(crate) link_list: Vec<PlannedLink>,
+    /// 源根目录自身的只读/隐藏/系统属性。跨盘复制不会保留目录属性，
+    /// 目标根目录创建后按这份快照回填，否则用户文件夹会丢失本地化显示名
+    pub(crate) root_attributes: u32,
     /// 源目录内是否存在可执行文件（深度 5 以内），决定是否需要做进程占用预检
     pub(crate) has_executable: bool,
     /// 计划复制的总字节数，用于空间检查和复制进度计算。
     pub(crate) total_size: u64,
+}
+
+/// 待创建目录：相对路径 + 需要回填到目标目录的 shell 属性（只读/隐藏/系统）
+pub(crate) struct PlannedDirectory {
+    pub(crate) relative_path: PathBuf,
+    pub(crate) attributes: u32,
 }
 
 /// 待重建的目录链接
@@ -84,8 +93,10 @@ pub(crate) fn build_copy_plan(
     progress("counting", 1.0, crate::i18n::text("正在扫描文件列表...", "Scanning files..."), 0, 0);
 
     let mut file_list: Vec<(PathBuf, u64)> = Vec::new();
-    let mut dir_list: Vec<PathBuf> = Vec::new();
+    let mut dir_list: Vec<PlannedDirectory> = Vec::new();
     let mut link_list: Vec<PlannedLink> = Vec::new();
+    // 先于遍历读取根目录属性：后续 rename/复制不会改变快照来源
+    let root_attributes = crate::utils::shell_folder_attributes(source);
     let mut total_size: u64 = 0;
     let mut scanned_files: u64 = 0;
     let mut has_executable = false;
@@ -150,7 +161,12 @@ pub(crate) fn build_copy_plan(
                 None => {}
             }
         } else if entry.file_type().is_dir() {
-            dir_list.push(rel_path.to_path_buf());
+            // 目录属性跨盘复制不会保留（create_dir_all 只建普通目录），
+            // 计划阶段读一次，复制完成后统一回填
+            dir_list.push(PlannedDirectory {
+                relative_path: rel_path.to_path_buf(),
+                attributes: crate::utils::shell_folder_attributes(entry.path()),
+            });
         } else if entry.file_type().is_file() {
             let size = entry.metadata()
                 .map_err(|e| crate::localized_format!("读取文件元数据失败 {}: {}",
@@ -192,9 +208,35 @@ pub(crate) fn build_copy_plan(
         file_list,
         dir_list,
         link_list,
+        root_attributes,
         has_executable,
         total_size,
     })
+}
+
+/// 把源目录的只读/隐藏/系统属性回填到目标目录（含根目录）。
+///
+/// 只影响资源管理器展示（如桌面/下载的本地化名称），失败仅记录警告，
+/// 不阻断已复制完成的数据：属性问题可以后补，迁移流程不应因此回滚。
+fn apply_directory_shell_attributes(
+    target_root: &Path,
+    root_attributes: u32,
+    dir_list: &[PlannedDirectory],
+) {
+    if root_attributes != 0 {
+        if let Err(e) = crate::utils::set_shell_folder_attributes(target_root, root_attributes) {
+            log_warn!("migration", "回填根目录属性失败 {}: {}", target_root.display(), e);
+        }
+    }
+    for planned in dir_list {
+        if planned.attributes == 0 {
+            continue;
+        }
+        let target = target_root.join(&planned.relative_path);
+        if let Err(e) = crate::utils::set_shell_folder_attributes(&target, planned.attributes) {
+            log_warn!("migration", "回填目录属性失败 {}: {}", target.display(), e);
+        }
+    }
 }
 
 /// 判断相对路径是否为可执行文件且深度不超过 `max_depth`
@@ -514,13 +556,22 @@ pub(crate) fn copy_dir(
     cancel_flag: &Arc<AtomicBool>,
     progress: ProgressReporter<'_>,
 ) -> Result<(u64, u64), String> {
-    let CopyPlan { source_root, target_root, file_list, dir_list, link_list, total_size, .. } = plan;
+    let CopyPlan {
+        source_root,
+        target_root,
+        file_list,
+        dir_list,
+        link_list,
+        root_attributes,
+        total_size,
+        ..
+    } = plan;
 
     // 阶段 1：预建所有目标目录；空目录也必须迁移，否则部分应用会因缺少占位目录异常。
     {
         let mut dirs: std::collections::BTreeSet<PathBuf> = std::collections::BTreeSet::new();
-        for dir in dir_list {
-            dirs.insert(target_root.join(dir));
+        for planned in &dir_list {
+            dirs.insert(target_root.join(&planned.relative_path));
         }
         for (relative_path, _) in &file_list {
             if let Some(parent) = relative_path.parent() {
@@ -552,6 +603,7 @@ pub(crate) fn copy_dir(
     // file_list 非空但 total_size == 0 时提前返回会静默丢弃这些占位/标记文件，
     // 主流程照常换链报成功，应用迁过去后缺标记文件。必须以清单是否为空为准。
     if file_list.is_empty() && link_list.is_empty() {
+        apply_directory_shell_attributes(&target_root, root_attributes, &dir_list);
         progress("copying", 88.0, crate::i18n::text("源目录为空，已复制目录结构", "Source folder is empty. Copied the folder structure."), 0, 0);
         return Ok((0, 0));
     }
@@ -690,6 +742,9 @@ pub(crate) fn copy_dir(
     }
 
     let skipped_size = skipped_size.load(Ordering::Relaxed);
+    // 文件全部就位后再回填目录属性：属性只影响资源管理器展示，放在最后避免
+    // 提前把目录标成只读/隐藏后干扰复制过程
+    apply_directory_shell_attributes(&target_root, root_attributes, &dir_list);
     // 返回 WalkDir 阶段统计的 total_size 而非 AtomicU64 累加的 copied_size，
     // 确保完整性校验基准不受并行取消影响
     Ok((total_size, skipped_size))
@@ -876,6 +931,53 @@ mod engine_tests {
         std::fs::remove_dir(target.join("inner-link")).ok();
         std::fs::remove_dir(source.join("outer-link")).ok();
         std::fs::remove_dir(source.join("inner-link")).ok();
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// 目录的只读/隐藏/系统属性必须随复制保留：资源管理器靠目录根部的只读属性
+    /// 才会读取 desktop.ini 并显示中文名；desktop.ini 自身的隐藏/系统属性也要保留。
+    #[test]
+    fn preserves_directory_shell_attributes_and_desktop_ini() {
+        let suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间应有效")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("viap-shell-copy-{suffix}"));
+        let source = root.join("source");
+        let target = root.join("target");
+        let desktop_ini = "[.ShellClassInfo]\nLocalizedResourceName=@%SystemRoot%\\system32\\shell32.dll,-21769\n";
+
+        // 模拟用户桌面/下载目录：根只读、子目录隐藏、desktop.ini 隐藏+系统
+        std::fs::create_dir_all(source.join("hidden-sub")).expect("创建源目录失败");
+        std::fs::write(source.join("desktop.ini"), desktop_ini).expect("写入 desktop.ini 失败");
+        std::fs::write(source.join("hidden-sub").join("a.bin"), "a").expect("写入文件失败");
+        crate::utils::set_shell_folder_attributes(&source, 1).expect("设置根目录只读失败");
+        crate::utils::set_shell_folder_attributes(&source.join("hidden-sub"), 2).expect("设置子目录隐藏失败");
+        crate::utils::set_shell_folder_attributes(&source.join("desktop.ini"), 2 | 4).expect("设置 desktop.ini 属性失败");
+
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        let reporter = |_step: &str, _percent: f64, _message: &str, _copied: u64, _total: u64| {};
+        let plan = build_copy_plan(&source, &target, &cancel_flag, &reporter).expect("扫描失败");
+        assert_eq!(plan.root_attributes & 1, 1, "计划应记录源根目录只读属性");
+        copy_dir(plan, &cancel_flag, &reporter).expect("复制失败");
+
+        assert_ne!(crate::utils::shell_folder_attributes(&target) & 1, 0, "目标根目录应保留只读属性");
+        assert_ne!(crate::utils::shell_folder_attributes(&target.join("hidden-sub")) & 2, 0, "子目录应保留隐藏属性");
+        assert_eq!(crate::utils::shell_folder_attributes(&target.join("desktop.ini")), 2 | 4, "desktop.ini 应保留隐藏+系统属性");
+        assert_eq!(read_text(&target.join("desktop.ini")), desktop_ini);
+        assert_eq!(read_text(&target.join("hidden-sub").join("a.bin")), "a");
+
+        // 清掉只读/隐藏/系统属性后再清理临时目录
+        for path in [
+            target.clone(),
+            target.join("hidden-sub"),
+            target.join("desktop.ini"),
+            source.clone(),
+            source.join("hidden-sub"),
+            source.join("desktop.ini"),
+        ] {
+            let _ = crate::utils::set_shell_folder_attributes(&path, 0);
+        }
         std::fs::remove_dir_all(&root).ok();
     }
 }

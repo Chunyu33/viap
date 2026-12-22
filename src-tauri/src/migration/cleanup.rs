@@ -55,11 +55,9 @@ pub(crate) fn remove_directory_contents(
 
     for entry in WalkDir::new(path).contents_first(true).into_iter().filter_map(|e| e.ok()) {
         let entry_path = entry.path();
-        // 清除只读属性，否则 remove_file / remove_dir 会失败
-        if let Ok(mut perms) = fs::metadata(entry_path).map(|m| m.permissions()) {
-            perms.set_readonly(false);
-            let _ = fs::set_permissions(entry_path, perms);
-        }
+        // 清除只读/隐藏/系统属性，否则 remove_file / remove_dir 会失败；
+        // 直接作用于路径自身，目录链接清的是链接而不是目标目录
+        let _ = crate::utils::set_shell_folder_attributes(entry_path, 0);
         if crate::utils::is_junction(entry_path) {
             // 目录联接：remove_dir 只删链接本身，不会递归删除链接目标
             if let Err(e) = fs::remove_dir(entry_path) {

@@ -42,12 +42,18 @@ pub(crate) fn create_directory_link(target: &Path, link: &Path) -> Result<&'stat
     }
 }
 
-/// 删除临时目录链接只用 remove_dir，避免 remove_dir_all 误递归到链接目标。
+/// 删除目录链接只用 remove_dir，避免 remove_dir_all 误递归到链接目标。
+///
+/// 删除前先清掉只读/隐藏/系统属性：链接可能被外部工具标记为只读，
+/// 带只读属性的链接会被 remove_dir 拒绝访问。
 #[cfg(windows)]
 pub(crate) fn remove_directory_link(link: &Path) -> Result<(), String> {
+    crate::utils::set_shell_folder_attributes(link, 0)
+        .map_err(|e| crate::localized_format!("清除目录链接属性失败 {}: {}",
+            "Could not clear attributes on directory link {}: {}", link.display(), e))?;
     fs::remove_dir(link)
-        .map_err(|e| crate::localized_format!("清理临时目录链接失败 {}: {}",
-            "Could not remove temporary directory link {}: {}", link.display(), e))
+        .map_err(|e| crate::localized_format!("删除目录链接失败 {}: {}",
+            "Could not remove directory link {}: {}", link.display(), e))
 }
 
 /// 在删除源目录前先用临时名称验证链接能力，失败时源目录仍完整保留。
@@ -187,7 +193,14 @@ pub(crate) fn rollback_restore_link(original_path: &Path, target_path: &Path) ->
     };
 
     let link_result = if !original_path.exists() {
-        create_directory_link(target_path, original_path)
+        let created = create_directory_link(target_path, original_path);
+        if created.is_ok() {
+            // 恢复失败后重建链接时补回父目录本地化名称映射，避免原位置退回英文显示
+            if let Err(error) = crate::migration::register_localized_link_name(original_path) {
+                log_warn!("migration", "重建链接后登记本地化名称失败 {}: {}", original_path.display(), error);
+            }
+        }
+        created
             .map(|_| ())
             .map_err(|e| crate::localized_format!("重建目录链接失败: {}",
                 "Could not rebuild directory link: {}", e))
@@ -206,4 +219,3 @@ pub(crate) fn rollback_restore_link(original_path: &Path, target_path: &Path) ->
         ),
     }
 }
-

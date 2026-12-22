@@ -12,8 +12,23 @@ mod danger_rules;
 mod links;
 mod occupancy;
 mod restore;
+mod shell_attrs;
+#[cfg(windows)]
+mod desktop_ini;
 
 pub(crate) use restore::restore_directory_with_progress;
+pub(crate) use shell_attrs::repair_user_folder_display_attributes;
+// 目录链接的本地化显示名登记在 Windows 下有效，其余平台为空实现
+#[cfg(windows)]
+pub(crate) use desktop_ini::{register_localized_link_name, unregister_localized_link_name};
+#[cfg(not(windows))]
+pub(crate) fn register_localized_link_name(_link: &Path) -> Result<bool, String> {
+    Ok(false)
+}
+#[cfg(not(windows))]
+pub(crate) fn unregister_localized_link_name(_folder: &Path) -> Result<bool, String> {
+    Ok(false)
+}
 // 权限修复实现放在 acl 子模块；非 Windows 的等价函数定义在下方
 #[cfg(windows)]
 pub(crate) use acl::{ensure_app_container_access, repair_migrated_app_permissions};
@@ -61,6 +76,7 @@ use links::{
     create_directory_link, create_migration_backup_path, preflight_directory_link,
     restore_source_from_backup, verify_directory_link,
 };
+pub(crate) use links::remove_directory_link;
 use occupancy::check_file_locks;
 
 /// 迁移进度事件（发送到前端）
@@ -444,7 +460,9 @@ pub fn migrate_app(
                     });
                 }
             } else {
-                fs::remove_dir_all(&target_path)
+                // 残留目标目录可能带只读属性（之前迁移过的用户文件夹），
+                // 统一走会清属性的删除入口
+                remove_directory_robust(&target_path)
                     .map_err(|e| crate::localized_format!("无法删除残留目录: {}。请手动删除后重试。原因: {}",
                             "Could not remove the existing folder {}. Review it before deleting it manually and retrying. Reason: {}",
                         target_path_str, e
@@ -678,6 +696,12 @@ pub fn migrate_app(
 
                 match create_directory_link(&target_path, source_path) {
                     Ok(_) => {
+                        // 原路径现在是指向目标盘的目录链接，资源管理器不会读取
+                        // 链接目标里的 desktop.ini；把本地化名称登记到父目录
+                        // desktop.ini，原位置才能继续显示「桌面/下载」
+                        if let Err(e) = register_localized_link_name(source_path) {
+                            log_warn!("migration", "登记目录链接本地化名称失败 {}: {}", source, e);
+                        }
                         let is_app = matches!(record_type, MigrationRecordType::App);
                         // 链接已建好，切换完成，清掉崩溃保险日志
                         crate::storage::pending_migration::clear_pending_migration();
@@ -938,6 +962,12 @@ pub fn migrate_app(
                         ),
                         new_path: Some(target_path_str.clone()),
                     });
+                }
+
+                // 目录链接本身不会采用目标 desktop.ini 的本地化名称，
+                // 需要在父目录 desktop.ini 登记映射，原位置才继续显示中文名
+                if let Err(e) = register_localized_link_name(source_path) {
+                    log_warn!("migration", "登记目录链接本地化名称失败 {}: {}", source, e);
                 }
 
                 // 链接已经确认指向完整目标，之后清理临时备份不会影响实际运行数据。

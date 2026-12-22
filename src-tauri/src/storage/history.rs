@@ -147,6 +147,8 @@ pub(crate) fn mark_record_without_recoverable_data(
         return Ok(None);
     }
     if target_path.exists() {
+        // 目标可能是迁移过来的用户文件夹根目录，带只读属性时 remove_dir 会被拒绝
+        let _ = utils::set_shell_folder_attributes(target_path, 0);
         fs::remove_dir(target_path)
             .map_err(|e| crate::localized_format!("删除空目标目录失败 {}: {}",
                 "Could not remove empty destination folder {}: {}", target_path.display(), e))?;
@@ -387,13 +389,16 @@ pub fn cleanup_broken_record(history_id: String) -> Result<MigrationResult, Stri
         });
     }
 
-    // 删除 Junction（若仍存在）—— remove_dir 只删 Junction 本身，不跟踪目标
+    // 删除 Junction（若仍存在）—— remove_dir 只删 Junction 本身，不跟踪目标；
+    // 走带清属性入口，兼容继承只读属性的用户文件夹链接
     if crate::utils::is_junction(original) {
-        let _ = std::fs::remove_dir(original);
+        let _ = crate::migration::remove_directory_link(original);
     }
 
     // 目标目录此时只能是空目录，删除不会触及任何数据文件。
+    // 迁移过去的用户文件夹根目录可能带只读属性，删除前先清掉
     if target.exists() {
+        let _ = crate::utils::set_shell_folder_attributes(target, 0);
         let _ = std::fs::remove_dir(target);
     }
 
@@ -580,10 +585,9 @@ pub fn clean_ghost_links() -> Result<CleanupResult, String> {
         // 清理原路径（如果还存在）
         if original_path.exists() {
             if utils::is_junction(original_path) {
-                // Junction → 正常删除
-                if let Err(e) = fs::remove_dir(original_path) {
-                    errors.push(crate::localized_format!("无法删除链接 {}: {}",
-                        "Could not delete link {}: {}", record.original_path, e));
+                // Junction → 正常删除（先清只读等属性，用户文件夹链接可能继承只读）
+                if let Err(e) = crate::migration::remove_directory_link(original_path) {
+                    errors.push(e);
                     continue;
                 }
             } else {
