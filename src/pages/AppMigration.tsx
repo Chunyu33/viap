@@ -1462,19 +1462,22 @@ export default function AppMigration({ visible }: { visible: boolean }) {
     // 列表刷新在 handleBatchMigrate 的 finally 段（handleRefresh）中处理，这里不额外刷新避免竞态
   }
 
-  function handleSelectAll() {
-    const selectable = apps.filter((a) =>
-      !migratedPaths.some(
-        (p) => p.toLowerCase() === a.install_location.toLowerCase()
-      ) && !isViapSelf(a) // Viap 自身不可迁移，排除在批量操作之外
-    );
+  // 全选只作用于当前列表可见、可迁移的应用（搜索/筛选/BLOCKED 隐藏后），
+  // 避免把看不见的条目或位置未知的条目带进批量；已全选时再点一次清空
+  function handleSelectAll(selectable: InstalledApp[]) {
+    const selectableKeys = selectable.map((a) => a.registry_path || a.install_location);
     setSelectedKeys((prev) => {
-      if (prev.size === selectable.length) {
+      if (selectableKeys.length > 0 && selectableKeys.every((key) => prev.has(key))) {
         return new Set();
       }
-      return new Set(selectable.map((a) => a.registry_path || a.install_location));
+      return new Set(selectableKeys);
     });
   }
+
+  // 搜索/筛选条件变化时清空选择，防止不可见的已选项被批量迁移
+  const handleClearSelection = useCallback(() => {
+    setSelectedKeys(new Set());
+  }, []);
 
   // 批量迁移：依次迁移每个选中的应用，复用单个迁移的进度弹窗
   async function handleBatchMigrate() {
@@ -1831,6 +1834,7 @@ export default function AppMigration({ visible }: { visible: boolean }) {
             selectedKeys={selectedKeys}
             onToggleSelect={handleToggleSelect}
             onSelectAll={handleSelectAll}
+            onClearSelection={handleClearSelection}
             onBatchMigrate={handleBatchMigrate}
             onStopBatchMigrate={handleStopBatchMigrate}
             batchMigrating={batchMigrating}
@@ -1840,7 +1844,9 @@ export default function AppMigration({ visible }: { visible: boolean }) {
             onRefresh={handleRefreshApps}
             refreshing={refreshing}
             viapInstallPath={viapInstallPath || undefined}
-            operationsLocked={uninstallingKey !== null}
+            // 批量迁移期间同样锁住列表：弹窗被意外关闭或进程占用等待时，
+            // 不能让用户再触发单行迁移/卸载，避免并发操作与取消标志被重置
+            operationsLocked={uninstallingKey !== null || batchMigrating}
             scanPhase={scanPhase}
             scanTotalCount={scanTotalCount}
           />
@@ -1871,7 +1877,13 @@ export default function AppMigration({ visible }: { visible: boolean }) {
             : undefined
         }
         onClose={handleCloseMigrationModal}
-        onRequestClose={handleRequestCloseDuringMigration}
+        // 批量迁移时点 X 等同「停止批量」：只取消当前项而不置取消标志，
+        // 批量会关着弹窗继续迁移后面的应用
+        onRequestClose={
+          batchMigrating
+            ? async () => { handleStopBatchMigrate(); }
+            : handleRequestCloseDuringMigration
+        }
       />
 
       {/* 批量结果清单：有失败或跳过时展示，替代含糊的 toast 汇总 */}

@@ -4,7 +4,7 @@ import { uiText, uiLocale } from '../i18n';
 
 import { Package, Search, X, Link2, Check, ArrowRightLeft, FolderOpen, RotateCw, LoaderCircle, ArrowUpDown, ArrowUp, ArrowDown, ShieldCheck, ShieldOff } from 'lucide-react';
 import { InstalledApp } from '../types';
-import { useState, useMemo, useDeferredValue, memo, useEffect } from 'react';
+import { useState, useMemo, useDeferredValue, memo, useEffect, useRef } from 'react';
 import FilterSelect from './FilterSelect';
 import EmptyState from './EmptyState';
 import { useViapStore } from '../store';
@@ -35,7 +35,10 @@ interface AppListProps {
   migratedPaths?: string[];
   selectedKeys?: Set<string>;
   onToggleSelect?: (app: InstalledApp) => void;
-  onSelectAll?: () => void;
+  /** 传入当前列表可见、可迁移的应用，由父组件决定全选/取消全选 */
+  onSelectAll?: (selectableApps: InstalledApp[]) => void;
+  /** 搜索/筛选条件变化时通知父组件清空选择，避免隐藏项被批量处理 */
+  onClearSelection?: () => void;
   onBatchMigrate?: () => void;
   onStopBatchMigrate?: () => void;
   batchMigrating?: boolean;
@@ -152,10 +155,11 @@ const AppRow = memo(function AppRow({
     borderBottom: '1px solid var(--border-color-row)',
   } as React.CSSProperties;
 
+  // 位置未知（无 install_location）没有可迁移目录，和已迁移 / Viap 自身一样不参与勾选
+  const canSelect = !!app.install_location && !isMigrated && !isViap;
   // 整行当作复选框的 label：点击行内空白处即切换选中。
-  // 已迁移 / Viap 自身 / 操作锁定这三种情况下本来就不该被勾选，统一在这里判定，
-  // 行点击与复选框按钮共用同一个开关，避免两处条件写歪。
-  const selectable = !!showCheckbox && !isMigrated && !isViap && !operationsLocked;
+  // 不可选 / 操作锁定统一在这里判定，行点击与复选框按钮共用同一个开关，避免两处条件写歪。
+  const selectable = !!showCheckbox && canSelect && !operationsLocked;
 
   return (
     <div
@@ -171,7 +175,7 @@ const AppRow = memo(function AppRow({
       }}
     >
       {/* checkbox */}
-      {showCheckbox && !isMigrated && !isViap && (
+      {showCheckbox && canSelect && (
         <button
           onClick={(e) => { e.stopPropagation(); onToggleSelect?.(app); }}
           disabled={operationsLocked}
@@ -188,7 +192,7 @@ const AppRow = memo(function AppRow({
           {isSelected && <Check className="w-3 h-3 text-white" strokeWidth={3} />}
         </button>
       )}
-      {(showCheckbox && (isMigrated || isViap)) && <div className="flex-shrink-0 w-4 h-4" />}
+      {showCheckbox && !canSelect && <div className="flex-shrink-0 w-4 h-4" />}
 
       {/* left bar for migrated */}
       {isMigrated && (
@@ -324,7 +328,7 @@ export default function AppList({
   apps, loading, onMigrate, onRestore, onUninstall, onOpenFolder,
   uninstallingKey = null, restoringKey = null, migratedPaths = [],
   restoreProgressMap = {},
-  selectedKeys, onToggleSelect, onSelectAll, onBatchMigrate,
+  selectedKeys, onToggleSelect, onSelectAll, onClearSelection, onBatchMigrate,
   onStopBatchMigrate,
   batchMigrating = false, batchProgress,
   sizesLoading = false,
@@ -469,10 +473,27 @@ export default function AppList({
     { value: 'not_migrated', label: uiText("未迁移") },
   ];
 
-  const selectableCount = useMemo(
-    () => filteredApps.filter(a => !isAppMigrated(a) && !isViapSelfApp(a)).length,
+  // 当前列表可见、可迁移的应用：排除已迁移、Viap 自身和位置未知（无 install_location）
+  const selectableApps = useMemo(
+    () => filteredApps.filter(a => !isAppMigrated(a) && !isViapSelfApp(a) && !!a.install_location),
     [filteredApps, migratedPathSet, viapInstallPath],
   );
+  const selectableCount = selectableApps.length;
+
+  // 搜索/筛选/BLOCKED 显隐变化后清空选择：选中项若被筛掉，批量按钮计数和实际迁移范围会对不上
+  const filterStateRef = useRef({ deferredSearchQuery, migrationFilter, driveFilter, showBlockedApps });
+  useEffect(() => {
+    const prev = filterStateRef.current;
+    if (
+      prev.deferredSearchQuery !== deferredSearchQuery
+      || prev.migrationFilter !== migrationFilter
+      || prev.driveFilter !== driveFilter
+      || prev.showBlockedApps !== showBlockedApps
+    ) {
+      filterStateRef.current = { deferredSearchQuery, migrationFilter, driveFilter, showBlockedApps };
+      onClearSelection?.();
+    }
+  }, [deferredSearchQuery, migrationFilter, driveFilter, showBlockedApps, onClearSelection]);
 
   const driveOptions: { value: DriveFilter; label: string }[] = [
     { value: 'all', label: uiText("全部盘") },
@@ -605,7 +626,7 @@ export default function AppList({
 
         {onToggleSelect && onSelectAll && onBatchMigrate && (
           <div className="flex items-center gap-2 ml-auto">
-            <button onClick={onSelectAll} disabled={operationsLocked} className="text-[11px] btn-link">
+            <button onClick={() => onSelectAll(selectableApps)} disabled={operationsLocked} className="text-[11px] btn-link">
               {selectableCount > 0 && selectedKeys && selectedKeys.size === selectableCount
                 ? uiText("取消全选")
                 : uiText("全选未迁移")}

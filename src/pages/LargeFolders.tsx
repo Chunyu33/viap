@@ -1057,6 +1057,8 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
   const systemFolders = folders.filter(f => f.folder_type === 'System');
   const appDataFolders = folders.filter(f => f.folder_type === 'AppData');
   const customFolders = folders.filter(f => f.folder_type === 'Custom');
+  // 与 handleSelectAll 的筛选口径保持一致：只有未迁移且路径存在的才可全选
+  const selectableFolderCount = folders.filter((f) => !isFolderMigrated(f) && f.exists).length;
 
   return (
     <div className="h-full overflow-hidden flex flex-col"
@@ -1082,7 +1084,9 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
               className="text-[11px] cursor-pointer"
               style={{ color: 'var(--color-primary)', background: 'none', border: 'none' }}
             >
-              {selectedKeys.size > 0 ? uiText("取消全选") : uiText("全选未迁移")}
+              {selectableFolderCount > 0 && selectedKeys.size === selectableFolderCount
+                ? uiText("取消全选")
+                : uiText("全选未迁移")}
             </button>
             {batchMigrating ? (
               <button
