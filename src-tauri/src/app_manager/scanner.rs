@@ -420,15 +420,11 @@ impl AppScanner {
                 let updates: Vec<IconUpdate> = chunk
                     .par_iter()
                     .filter_map(|app| {
-                        let icon_path = if !app.display_icon.is_empty() {
-                            app.display_icon.clone()
-                        } else {
-                            find_fallback_exe(&app.install_location).unwrap_or_default()
-                        };
-                        if icon_path.is_empty() { return None; }
                         // 后台线程只负责预热磁盘/内存缓存；前端通过 icon_url 懒加载真实 PNG，
                         // 避免把几十个 Base64 图标通过 IPC 一次次推送给 WebView。
-                        let _ = crate::system::icon::extract_icon_to_base64(&icon_path);
+                        // display_icon 提取失败时回退到安装目录候选（ico / 主程序 exe）
+                        let (_, icon_path) = resolve_app_icon(app);
+                        if icon_path.is_empty() { return None; }
                         let icon_url = crate::app_manager::snapshot::icon_url_for_path(&icon_path);
                         if icon_url.is_empty() { return None; }
                         Some(IconUpdate {
@@ -906,24 +902,18 @@ impl AppScanner {
         apps
     }
 
-    /// 并行提取图标，主路径失败时从安装目录搜索 exe 兜底
+    /// 并行提取图标，主路径失败时从安装目录搜索候选兜底
     #[cfg(windows)]
     fn extract_icons_parallel(&self, apps: &mut [InstalledApp]) {
         apps.par_iter_mut().for_each(|app| {
-            // 主路径提取（DisplayIcon 指向的 exe/dll/ico）
-            if !app.display_icon.is_empty() {
-                app.icon_base64 =
-                    crate::system::icon::extract_icon_to_base64(&app.display_icon);
+            let (base64, icon_path) = resolve_app_icon(app);
+            if base64.is_empty() {
+                return;
             }
-            // 兜底：主路径提取失败时，从安装目录搜索 exe 提取嵌入图标
-            if app.icon_base64.is_empty() {
-                if let Some(fallback) = find_fallback_exe(&app.install_location) {
-                    app.icon_base64 =
-                        crate::system::icon::extract_icon_to_base64(&fallback);
-                    if !app.icon_base64.is_empty() {
-                        app.display_icon = fallback;
-                    }
-                }
+            app.icon_base64 = base64;
+            // 记录实际提取成功的路径，快照与自定义协议复用
+            if !icon_path.is_empty() {
+                app.display_icon = icon_path;
             }
         });
     }
@@ -1119,19 +1109,44 @@ fn resolve_install_location_from_registry(subkey: &RegKey) -> ResolvedInstallLoc
             continue;
         }
         match parse_install_location_from_string(&value) {
-            // 目录里有可验证的主文件：归属验证不过则不认这个目录
             Some((dir, Some(main_file))) => {
-                if validate_install_dir(&dir, &main_file) {
-                    return ResolvedInstallLocation::Verified(
-                        dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
-                    );
+                // DisplayIcon 常指向 .ico，UninstallString 常指向 unins000.exe：
+                // 它们不是主程序，不能直接拿去做归属验证，改从目录里找真实主程序
+                let verification_file = if is_main_program_exe(&main_file) {
+                    Some(main_file)
+                } else {
+                    find_main_program_in_dir(&dir)
+                };
+                match verification_file {
+                    Some(file) => {
+                        if validate_install_dir(&dir, &file) {
+                            return ResolvedInstallLocation::Verified(
+                                dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
+                            );
+                        }
+                        orbit_log!(
+                            "DEBUG", "scanner",
+                            "{} 指向的文件与目录无归属关系，位置视为未知: {:?}",
+                            key, file
+                        );
+                        saw_unverifiable = true;
+                    }
+                    // 目录里找不到主程序（例如只剩卸载器）：仅当 InstallLocation
+                    // 尚未被怀疑时才按目录本身信任，避免给可疑目录翻案
+                    None if !saw_unverifiable => {
+                        return ResolvedInstallLocation::Verified(
+                            dir.to_string_lossy().trim_end_matches(['\\', '/']).to_string(),
+                        );
+                    }
+                    None => {
+                        orbit_log!(
+                            "DEBUG", "scanner",
+                            "{} 指向的目录内找不到主程序，位置视为未知: {:?}",
+                            key, dir
+                        );
+                        saw_unverifiable = true;
+                    }
                 }
-                orbit_log!(
-                    "DEBUG", "scanner",
-                    "{} 指向的文件与目录无归属关系，位置视为未知: {:?}",
-                    key, main_file
-                );
-                saw_unverifiable = true;
             }
             // 主文件已不存在（卸载器被删除的场景），目录本身是唯一证据，按原口径信任
             Some((dir, None)) => {
@@ -1176,6 +1191,11 @@ fn first_existing_file_in_location(location: &str, subkey: &RegKey) -> Option<Pa
         if !path.is_file() {
             continue;
         }
+        // 只接受真实主程序作为归属验证证据：DisplayIcon 常指向 .ico，
+        // UninstallString 常指向 unins000.exe，它们不能代表主程序，跳过继续看下一个字段
+        if !is_main_program_exe(path) {
+            continue;
+        }
         // 路径必须落在 InstallLocation 声明的目录内（前缀匹配 + 分隔符边界）
         let loc_prefix = format!("{}\\", normalize_path(location));
         if normalize_path(&token).starts_with(&loc_prefix) {
@@ -1207,31 +1227,75 @@ fn validate_display_icon(display_icon: &str) -> String {
     display_icon.to_string()
 }
 
-/// 在安装目录及其一级子目录中查找可提取图标的 exe 文件
-/// 当 DisplayIcon 指向的 .ico 文件不存在或 exe 路径失效时兜底
+/// 提取应用图标，返回 (base64, 实际提取成功的图标路径)。
+/// 优先用 display_icon；失败时从安装目录找候选（.ico → 主程序 exe → 一级子目录 exe）。
 #[cfg(windows)]
-fn find_fallback_exe(install_location: &str) -> Option<String> {
+fn resolve_app_icon(app: &InstalledApp) -> (String, String) {
+    if !app.display_icon.is_empty() {
+        let base64 = crate::system::icon::extract_icon_to_base64(&app.display_icon);
+        if !base64.is_empty() {
+            return (base64, app.display_icon.clone());
+        }
+    }
+    for candidate in collect_fallback_icon_paths(&app.install_location) {
+        let path = candidate.to_string_lossy().to_string();
+        let base64 = crate::system::icon::extract_icon_to_base64(&path);
+        if !base64.is_empty() {
+            return (base64, path);
+        }
+    }
+    (String::new(), String::new())
+}
+
+/// 收集安装目录里可提取图标的候选路径（按优先级）：
+/// 1. 目录根的 .ico（应用常把图标资源直接放这里，如 CrossFire.ico）
+/// 2. 目录根的主程序 exe（跳过安装器/更新器/卸载器，与目录名相关的优先）
+/// 3. 一级子目录里的 exe（如 D:\app\bin\studio.exe）
+#[cfg(windows)]
+fn collect_fallback_icon_paths(install_location: &str) -> Vec<PathBuf> {
     let dir = Path::new(install_location);
     if !dir.is_dir() {
-        return None;
+        return Vec::new();
     }
     // 容器目录不搜索，避免找到无关 exe 导致图标错误
     if is_container_directory(dir) {
-        return None;
+        return Vec::new();
     }
-    // 先查目录根下的 exe（如 D:\app\app.exe）
+    let mut ico_paths: Vec<PathBuf> = Vec::new();
+    let mut main_exe_paths: Vec<PathBuf> = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file()
-                && path.extension().map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false)
+            if !path.is_file() {
+                continue;
+            }
+            match path
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .unwrap_or("")
+                .to_lowercase()
+                .as_str()
             {
-                return Some(path.to_string_lossy().to_string());
+                "ico" => ico_paths.push(path),
+                // 卸载器/安装器/更新器的图标不能代表应用本身
+                "exe" if is_main_program_exe(&path) => main_exe_paths.push(path),
+                _ => {}
             }
         }
     }
-    // 再查一级子目录（如 D:\app\bin\studio.exe）
+    ico_paths.sort();
+    // 与目录名相关的 exe 优先，与归属验证保持同一口径
+    let dir_name = dir.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    main_exe_paths.sort_by_key(|path| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if exe_stems_are_related(dir_name, stem) { 0 } else { 1 }
+    });
+    let mut candidates = ico_paths;
+    candidates.extend(main_exe_paths);
+
+    // 一级子目录 exe 兜底
     if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut sub_paths: Vec<PathBuf> = Vec::new();
         for entry in entries.flatten() {
             let sub_dir = entry.path();
             if !sub_dir.is_dir() {
@@ -1242,14 +1306,17 @@ fn find_fallback_exe(install_location: &str) -> Option<String> {
                     let sub_path = sub_entry.path();
                     if sub_path.is_file()
                         && sub_path.extension().map(|e| e.eq_ignore_ascii_case("exe")).unwrap_or(false)
+                        && is_main_program_exe(&sub_path)
                     {
-                        return Some(sub_path.to_string_lossy().to_string());
+                        sub_paths.push(sub_path);
                     }
                 }
             }
         }
+        sub_paths.sort();
+        candidates.extend(sub_paths);
     }
-    None
+    candidates
 }
 
 /// 从命令字符串中正则提取目录路径（兜底方案）
@@ -1353,12 +1420,14 @@ fn parse_install_location_from_string(icon_or_uninstall: &str) -> Option<(PathBu
 #[cfg(windows)]
 fn is_installer_like_exe(file_name_lower: &str) -> bool {
     // 基础黑名单：安装包/更新器/卸载器关键字
+    // 中文卸载器（如「穿越火线卸载.exe」）不带英文 uninst，必须单独识别
     if file_name_lower.contains("setup")
         || file_name_lower.contains("install")
         || file_name_lower.contains("update")
         || file_name_lower.contains("upgrader")
         || file_name_lower.starts_with("unins")
         || file_name_lower.contains("uninst")
+        || file_name_lower.contains("卸载")
     {
         return true;
     }
@@ -1396,6 +1465,69 @@ fn is_installer_like_exe(file_name_lower: &str) -> bool {
     }
 
     false
+}
+
+/// 判断文件是否是卸载器。卸载器出现在目录根是「这是安装出来的应用目录」的强信号，
+/// 聚合目录（安装包合集、绿色工具存放处）通常不会有卸载器。
+#[cfg(windows)]
+fn is_uninstaller_exe(file_name_lower: &str) -> bool {
+    file_name_lower.starts_with("unins")
+        || file_name_lower.contains("uninst")
+        || file_name_lower.contains("卸载")
+}
+
+/// 判断文件是否是卸载器/更新器这类辅助程序。
+/// 它们常出现在正常安装目录根下，但不是独立应用，不能作为聚合目录的证据。
+/// 注意不要用整个 is_installer_like_exe：setup.exe 和带版本号的安装包恰恰是
+/// 安装包合集目录的特征，必须继续算作无关程序。
+#[cfg(windows)]
+fn is_auxiliary_exe(file_name_lower: &str) -> bool {
+    is_uninstaller_exe(file_name_lower)
+        || file_name_lower.contains("update")
+        || file_name_lower.contains("upgrader")
+}
+
+/// 判断文件是否可作为安装目录归属验证的主程序证据。
+/// 图标（.ico）、库文件、安装包/卸载器都不能代表应用主程序，不能拿去和目录名做归属比对。
+#[cfg(windows)]
+fn is_main_program_exe(path: &Path) -> bool {
+    let is_exe = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.eq_ignore_ascii_case("exe"))
+        .unwrap_or(false);
+    if !is_exe {
+        return false;
+    }
+    let name_lower = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    !is_installer_like_exe(&name_lower)
+}
+
+/// 在目录根下查找可用于归属验证的主程序 exe（排除安装器/卸载器）。
+/// 优先返回词干与目录名相关的 exe，否则返回第一个；目录不可读或无主程序时返回 None。
+#[cfg(windows)]
+fn find_main_program_in_dir(dir: &Path) -> Option<PathBuf> {
+    let dir_name = dir.file_name().and_then(|name| name.to_str()).unwrap_or("");
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut first_candidate: Option<PathBuf> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || !is_main_program_exe(&path) {
+            continue;
+        }
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if !dir_name.is_empty() && exe_stems_are_related(dir_name, stem) {
+            return Some(path);
+        }
+        if first_candidate.is_none() {
+            first_candidate = Some(path);
+        }
+    }
+    first_candidate
 }
 
 /// 判断 exe 文件名（不含扩展名）是否包含版本号模式
@@ -1665,6 +1797,10 @@ const MIN_RELATED_STEM_CHARS: usize = 4;
 fn exe_stems_are_related(left: &str, right: &str) -> bool {
     let left = left.trim().to_lowercase();
     let right = right.trim().to_lowercase();
+    // 完全同名是强信号（VLC / vlc.exe），不受最小长度限制
+    if left == right {
+        return true;
+    }
     // 过短的词干参与比较会大量误配，直接判为无关
     if left.chars().count() < MIN_RELATED_STEM_CHARS
         || right.chars().count() < MIN_RELATED_STEM_CHARS
@@ -1702,12 +1838,20 @@ fn is_aggregate_directory(dir: &Path, exe_path: &Path) -> bool {
         return false;
     }
 
-    // 目录名与 exe 名相关时，目录很可能就是这个应用的安装根，无需继续判断
+    // 目录名与 exe 名相关时，目录很可能就是这个应用的安装根，无需继续判断。
+    // 与 validate_install_dir 条件 1 保持同一口径：包含关系不限制长度，
+    // 否则 QQNT / QQ.exe 这类短词干会被前置判断误杀
     let dir_name = dir
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("");
-    if !dir_name.is_empty() && exe_stems_are_related(dir_name, target_stem) {
+    let dir_name_lower = dir_name.to_lowercase();
+    let target_stem_lower = target_stem.to_lowercase();
+    if !dir_name_lower.is_empty()
+        && !target_stem_lower.is_empty()
+        && (dir_name_lower.contains(&target_stem_lower)
+            || target_stem_lower.contains(&dir_name_lower))
+    {
         return false;
     }
 
@@ -1717,6 +1861,7 @@ fn is_aggregate_directory(dir: &Path, exe_path: &Path) -> bool {
     let target_key = normalize_path(&exe_path.to_string_lossy());
     let mut has_related_sibling = false;
     let mut has_unrelated_sibling = false;
+    let mut has_uninstaller = false;
 
     for entry in entries.flatten() {
         let path = entry.path();
@@ -1735,6 +1880,20 @@ fn is_aggregate_directory(dir: &Path, exe_path: &Path) -> bool {
         if !is_exe {
             continue;
         }
+        // 卸载器/更新器不是独立应用，不能作为聚合目录的证据：
+        // 正常安装目录根下常有 uninst.exe / unins000.exe / 中文卸载器，误算会把主程序目录判成聚合目录
+        let sibling_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if is_uninstaller_exe(&sibling_name) {
+            has_uninstaller = true;
+            continue;
+        }
+        if is_auxiliary_exe(&sibling_name) {
+            continue;
+        }
         let sibling_stem = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -1746,6 +1905,10 @@ fn is_aggregate_directory(dir: &Path, exe_path: &Path) -> bool {
         has_unrelated_sibling = true;
     }
 
+    // 根目录存在卸载器，说明这是安装出来的应用目录，不是多个程序的存放处
+    if has_uninstaller {
+        return false;
+    }
     // 目录里有其他 exe，却没有任何一个与目标相关 → 这里只是多个程序的存放处
     has_unrelated_sibling && !has_related_sibling
 }
@@ -2826,5 +2989,190 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_short_identical_stem_is_related() {
+        // VLC / vlc.exe：完全同名是强信号，不受最小长度限制
+        assert!(exe_stems_are_related("VLC", "vlc"));
+        assert!(exe_stems_are_related("go", "GO"));
+        // 非完全同名的短词干仍判无关，避免短名误配
+        assert!(!exe_stems_are_related("vlc", "vlcc"));
+    }
+
+    #[test]
+    fn test_aggregate_dir_ignores_uninstaller_sibling() {
+        // 复现鸣潮：目录名与主程序名无关联，根目录只有 launcher.exe + uninst.exe，
+        // 卸载器不能被当成「另一个无关程序」把安装目录判成聚合目录
+        let tmp = std::env::temp_dir().join("viap_test_wuthering");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("Wuthering Waves");
+        let _ = fs::create_dir_all(&dir);
+        let launcher = dir.join("launcher.exe");
+        let _ = fs::write(&launcher, b"MZ");
+        let _ = fs::write(dir.join("uninst.exe"), b"MZ");
+
+        assert!(!is_aggregate_directory(&dir, &launcher));
+        assert!(validate_install_dir(&dir, &launcher));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_vlc_dir_with_short_stem_and_uninstaller() {
+        // 复现 VLC：目录名与 exe 名同为 3 字符 vlc，且根目录有 vlc-cache-gen / uninstall
+        let tmp = std::env::temp_dir().join("viap_test_vlc_short_stem");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("VLC");
+        let _ = fs::create_dir_all(&dir);
+        let main_exe = dir.join("vlc.exe");
+        let _ = fs::write(&main_exe, b"MZ");
+        let _ = fs::write(dir.join("vlc-cache-gen.exe"), b"MZ");
+        let _ = fs::write(dir.join("uninstall.exe"), b"MZ");
+
+        assert!(!is_aggregate_directory(&dir, &main_exe));
+        assert!(validate_install_dir(&dir, &main_exe));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_icon_and_uninstaller_are_not_main_program_evidence() {
+        // 复现搜图神器：DisplayIcon 指向 .ico，卸载器是 unins000.exe，
+        // 二者都不能当主程序做归属验证，应改用目录内的真实主程序
+        let tmp = std::env::temp_dir().join("viap_test_icon_evidence");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("搜图神器");
+        let _ = fs::create_dir_all(&dir);
+        let main_exe = dir.join("搜图神器.exe");
+        let _ = fs::write(&main_exe, b"MZ");
+        let ico = dir.join("vlc_launcher.ico");
+        let _ = fs::write(&ico, b"ICO");
+        let unins = dir.join("unins000.exe");
+        let _ = fs::write(&unins, b"MZ");
+
+        assert!(!is_main_program_exe(&ico));
+        assert!(!is_main_program_exe(&unins));
+        assert!(is_main_program_exe(&main_exe));
+        let found = find_main_program_in_dir(&dir).expect("应找到真实主程序");
+        assert_eq!(
+            normalize_path(&found.to_string_lossy()),
+            normalize_path(&main_exe.to_string_lossy())
+        );
+        assert!(validate_install_dir(&dir, &found));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_uninstaller_fallback_finds_real_main_exe() {
+        // 复现无 DisplayIcon 退回 UninstallString=unins000.exe 的场景
+        let tmp = std::env::temp_dir().join("viap_test_uninstaller_fallback");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("MyApp");
+        let _ = fs::create_dir_all(&dir);
+        let main_exe = dir.join("MyApp.exe");
+        let _ = fs::write(&main_exe, b"MZ");
+        let unins = dir.join("unins000.exe");
+        let _ = fs::write(&unins, b"MZ");
+
+        assert!(!is_main_program_exe(&unins));
+        let found = find_main_program_in_dir(&dir).expect("应找到真实主程序");
+        assert_eq!(
+            normalize_path(&found.to_string_lossy()),
+            normalize_path(&main_exe.to_string_lossy())
+        );
+        assert!(validate_install_dir(&dir, &found));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_aggregate_dir_still_rejects_unrelated_exes() {
+        // 回归：目录里同时有多个互不相关的程序时，仍须判为聚合目录
+        let tmp = std::env::temp_dir().join("viap_test_aggregate_with_uninst");
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::create_dir_all(&tmp);
+        let tool = tmp.join("geek.exe");
+        let _ = fs::write(&tool, b"MZ");
+        let _ = fs::write(tmp.join("unrelated.exe"), b"MZ");
+        let _ = fs::write(tmp.join("another.exe"), b"MZ");
+
+        assert!(is_aggregate_directory(&tmp, &tool));
+        assert!(!validate_install_dir(&tmp, &tool));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_aggregate_dir_keeps_installer_packages_as_evidence() {
+        // 回归：安装包（setup.exe 等）不是卸载器，必须继续算作无关程序，
+        // 否则「安装包合集目录」的保护会被削掉
+        let tmp = std::env::temp_dir().join("viap_test_aggregate_packages");
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::create_dir_all(&tmp);
+        let tool = tmp.join("geek.exe");
+        let _ = fs::write(&tool, b"MZ");
+        let _ = fs::write(tmp.join("setup.exe"), b"MZ");
+
+        assert!(is_aggregate_directory(&tmp, &tool));
+        assert!(!validate_install_dir(&tmp, &tool));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_chinese_uninstaller_keeps_crossfire_dir() {
+        // 复现穿越火线：UninstallString 指向中文卸载器，目录根有大量互不相关的 exe
+        let tmp = std::env::temp_dir().join("viap_test_crossfire");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("CF(2)");
+        let _ = fs::create_dir_all(&dir);
+        let _ = fs::write(dir.join("穿越火线卸载.exe"), b"MZ");
+        let _ = fs::write(dir.join("crossfire.exe"), b"MZ");
+        let _ = fs::write(dir.join("GameLoader.exe"), b"MZ");
+        let _ = fs::write(dir.join("QQLogin.exe"), b"MZ");
+        let _ = fs::write(dir.join("CrossFire.ico"), b"ICO");
+
+        assert!(is_installer_like_exe("穿越火线卸载.exe"));
+        assert!(!is_main_program_exe(&dir.join("穿越火线卸载.exe")));
+        assert!(!is_aggregate_directory(&dir, &dir.join("crossfire.exe")));
+        assert!(validate_install_dir(&dir, &dir.join("crossfire.exe")));
+
+        // 图标候选：.ico 优先，且不能把卸载器当成图标来源
+        let candidates = collect_fallback_icon_paths(&dir.to_string_lossy());
+        assert_eq!(
+            candidates
+                .first()
+                .and_then(|path| path.file_name())
+                .map(|name| name.to_string_lossy().to_string()),
+            Some("CrossFire.ico".to_string())
+        );
+        assert!(candidates
+            .iter()
+            .all(|path| !path.to_string_lossy().contains("卸载")));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_qq_dir_short_stem_related_by_contains() {
+        // 复现 QQ：目录名 QQNT 包含 exe 词干 QQ（仅 2 字符），且根目录有 QQEX.exe 等同套件程序
+        let tmp = std::env::temp_dir().join("viap_test_qqnt");
+        let _ = fs::remove_dir_all(&tmp);
+        let dir = tmp.join("QQNT");
+        let _ = fs::create_dir_all(&dir);
+        let main_exe = dir.join("QQ.exe");
+        let _ = fs::write(&main_exe, b"MZ");
+        let _ = fs::write(dir.join("QQEX.exe"), b"MZ");
+        let _ = fs::write(dir.join("Uninstall.exe"), b"MZ");
+
+        assert!(!is_aggregate_directory(&dir, &main_exe));
+        assert!(validate_install_dir(&dir, &main_exe));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_platform_client_root_detection() {
+        // Steam 客户端根目录：steam.exe + steamapps 并存，不能作为普通应用统计体积或迁移
+        let root = std::env::temp_dir().join("viap_test_platform_root");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::create_dir_all(root.join("steamapps"));
+        let _ = fs::write(root.join("steam.exe"), b"MZ");
+        assert!(is_platform_client_root(&root));
+        let _ = fs::remove_dir_all(&root);
     }
 }
