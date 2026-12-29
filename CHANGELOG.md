@@ -2,6 +2,11 @@
 
 > English is the default changelog. See the [Chinese changelog](CHANGELOG-zh.md).
 
+## v1.4.3
+
+- Fixed CrossFire, QQ, VLC and other apps being marked as "Location unknown"; their install path, size, and migrate/uninstall actions now work normally.
+- Some apps such as CrossFire no longer show a placeholder icon; Viap now finds the correct icon in the install folder.
+
 ## v1.4.2
 
 - Fixed desktop, downloads, documents, and other user folders showing English names after migration; previously migrated folders recover on the next launch.

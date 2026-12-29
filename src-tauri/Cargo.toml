@@ -1,6 +1,6 @@
 [package]
 name = "viap"
-version = "1.4.2"
+version = "1.4.3"
 description = "Windows app and data migration tool"
 authors = ["Evan Lau"]
 edition = "2021"
