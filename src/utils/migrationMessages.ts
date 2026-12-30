@@ -1,7 +1,72 @@
 import { uiText } from '../i18n';
+import { invoke } from '@tauri-apps/api/core';
+import type { TargetDirSummary } from '../types';
+
 export interface TargetExistsConflict {
   isRetry: boolean;
   existingPath: string;
+}
+
+/** 覆盖前读取目标目录内容；读取失败返回 null，调用方退回通用提示 */
+export async function inspectTargetDirectory(path: string): Promise<TargetDirSummary | null> {
+  try {
+    return await invoke<TargetDirSummary>('inspect_target_directory', { path });
+  } catch {
+    return null;
+  }
+}
+
+export interface TargetOverwriteDecision {
+  /** 是否允许继续覆盖（关闭回收站且目标非空时为 false） */
+  allowed: boolean;
+  /** 不允许覆盖时的原因，直接展示给用户 */
+  blockedReason?: string;
+  /** 确认弹窗正文 */
+  message: string;
+}
+
+/**
+ * 组装「目标目录已存在」确认文案。
+ * 目标非空时明确列出已有条目与删除后果；关闭回收站且非空时直接禁止覆盖，
+ * 避免重装系统后再次迁移到旧数据目录时误删已有数据。
+ */
+export function buildTargetOverwritePrompt(
+  existingPath: string,
+  summary: TargetDirSummary | null,
+  subject?: string,
+): TargetOverwriteDecision {
+  const lines: string[] = [
+    subject
+      ? uiText("{0} 的目标位置已存在同名目录：", subject)
+      : uiText("目标位置已存在同名目录："),
+    existingPath,
+    '',
+  ];
+
+  if (!summary || !summary.exists) {
+    lines.push(uiText("该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。覆盖将删除该目录后重新迁移。"));
+    return { allowed: true, message: lines.join('\n') };
+  }
+  if (summary.isEmpty) {
+    lines.push(uiText("该目录目前是空的，覆盖后会重新迁移到这里。"));
+    return { allowed: true, message: lines.join('\n') };
+  }
+
+  lines.push(uiText(
+    "该目录不是空的（包含 {0} 个项目：{1}）。",
+    summary.entryCount,
+    summary.sampleEntries.join(uiText("、")),
+  ));
+  if (summary.useRecycleBin) {
+    lines.push(uiText("覆盖会把整个目录移入回收站后重新迁移；如果里面有旧数据，请先确认或更换目标目录。"));
+    return { allowed: true, message: lines.join('\n') };
+  }
+  lines.push(uiText("当前设置已关闭「删除文件移入回收站」，覆盖会永久删除这些内容。"));
+  return {
+    allowed: false,
+    blockedReason: uiText("目标目录不是空的，且已关闭「删除文件移入回收站」。为避免永久删除已有数据，已停止覆盖；请先备份或更换目标目录。"),
+    message: lines.join('\n'),
+  };
 }
 
 /**

@@ -443,10 +443,28 @@ pub fn migrate_app(
                 });
             }
 
+            // 关闭回收站时，覆盖非空目标目录等于永久删除里面的已有数据。
+            // 典型场景：重装系统后把新的用户文件夹再次迁到旧数据目录。
+            // 这里直接拒绝，要求用户先备份或换目录，前端确认框也会在此之前拦住。
+            let use_recycle_bin = crate::storage::user_settings::load_current_settings().use_recycle_bin;
+            if !use_recycle_bin
+                && !crate::storage::history::is_empty_directory(&target_path).unwrap_or(false)
+            {
+                return Ok(MigrationResult {
+                    success: false,
+                    message: crate::localized_format!(
+                        "目标目录不是空的，且设置中已关闭「删除文件移入回收站」。\n为避免永久删除已有数据，已停止覆盖。\n\n请更换迁移目录，或先手动备份/清空该目录后重试。\n目录：{}",
+                        "The destination folder is not empty, and “Move deleted files to the Recycle Bin” is turned off.\nOverwriting would permanently delete existing data, so it was stopped.\n\nChoose another destination, or back up or clear that folder manually and try again.\nFolder: {}",
+                        target_path_str
+                    ),
+                    new_path: None,
+                });
+            }
+
             // 安全：源路径非 Junction 或指向不同目标，可以清理目标残留。
             // 默认走回收站（可在设置中关闭）：覆盖决策一旦是误判，用户还能捞回来
             log_warn!("migration", "force_overwrite: 清理残留目标目录 {}", target_path_str);
-            if crate::storage::user_settings::load_current_settings().use_recycle_bin {
+            if use_recycle_bin {
                 if let Err(error) = trash::delete(&target_path) {
                     return Ok(MigrationResult {
                         success: false,

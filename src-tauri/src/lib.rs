@@ -155,6 +155,47 @@ fn check_process_locks(source_path: String) -> Result<ProcessLockResult, String>
     app_manager::scanner::check_process_locks(source_path)
 }
 
+/// 覆盖迁移前查看目标目录里已有多少内容（只读顶层，不递归）。
+/// 确认框据此说明「会删掉什么」，重装系统后再次迁到旧数据目录时能提醒用户。
+#[tauri::command]
+fn inspect_target_directory(path: String) -> Result<models::TargetDirSummary, String> {
+    let use_recycle_bin = storage::user_settings::load_current_settings().use_recycle_bin;
+    let dir = std::path::Path::new(&path);
+    if !dir.exists() {
+        return Ok(models::TargetDirSummary {
+            exists: false,
+            is_empty: true,
+            entry_count: 0,
+            sample_entries: Vec::new(),
+            use_recycle_bin,
+        });
+    }
+    if !dir.is_dir() {
+        return Err(crate::localized_format!("目标路径不是目录: {}",
+            "Destination path is not a folder: {}", path));
+    }
+    let reader = std::fs::read_dir(dir).map_err(|e| crate::localized_format!(
+        "读取目标目录内容失败 {}: {}",
+        "Could not read destination folder {}: {}", path, e))?;
+    let mut entries: Vec<String> = Vec::new();
+    for entry in reader.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        // 目录加尾斜杠，让用户一眼看出是文件夹还是文件
+        let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        entries.push(if is_dir { format!("{}\\", name) } else { name });
+    }
+    entries.sort();
+    let entry_count = entries.len();
+    let sample_entries = entries.into_iter().take(5).collect();
+    Ok(models::TargetDirSummary {
+        exists: true,
+        is_empty: entry_count == 0,
+        entry_count,
+        sample_entries,
+        use_recycle_bin,
+    })
+}
+
 /// 将阻塞型 IO（目录遍历、文件复制、联接创建）移至专用线程池
 /// 主 IPC 线程保持空闲以处理进度事件和取消请求，消除 UI 假死
 #[tauri::command]
@@ -558,6 +599,7 @@ pub fn run() {
             refresh_apps,
             get_app_size,
             check_process_locks,
+            inspect_target_directory,
             migrate_app,
             migrate_special_folder,
             cancel_migration,
@@ -577,4 +619,32 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_inspect_target_directory_lists_top_level_entries() {
+        // 覆盖确认框依赖这份摘要说明目标目录里已有内容
+        let root = std::env::temp_dir().join("viap_test_inspect_target");
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::create_dir_all(root.join("子目录"));
+        let _ = std::fs::write(root.join("a.txt"), b"x");
+
+        let summary = inspect_target_directory(root.to_string_lossy().to_string()).unwrap();
+        assert!(summary.exists);
+        assert!(!summary.is_empty);
+        assert_eq!(summary.entry_count, 2);
+        assert!(summary.sample_entries.iter().any(|name| name == "子目录\\"));
+        assert!(summary.sample_entries.iter().any(|name| name == "a.txt"));
+
+        // 路径不存在时按「不存在/空」返回，让调用方走通用提示而不是报错
+        let missing = inspect_target_directory(root.join("不存在").to_string_lossy().to_string()).unwrap();
+        assert!(!missing.exists);
+        assert!(missing.is_empty);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

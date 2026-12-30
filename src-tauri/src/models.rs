@@ -83,6 +83,22 @@ pub struct DiskUsage {
     pub is_system: bool,
 }
 
+/// 覆盖迁移前对目标目录的只读检查结果（只看顶层，避免大目录递归卡顿）
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetDirSummary {
+    /// 目标目录当前是否存在
+    pub exists: bool,
+    /// 是否为空目录（无任何顶层条目）
+    pub is_empty: bool,
+    /// 顶层条目数量
+    pub entry_count: usize,
+    /// 前几个顶层条目名（目录带尾部反斜杠），用于在确认框里提示里面已有什么
+    pub sample_entries: Vec<String>,
+    /// 当前设置是否会把覆盖删除移入回收站
+    pub use_recycle_bin: bool,
+}
+
 // ============================================================================
 // 大文件夹相关
 // ============================================================================

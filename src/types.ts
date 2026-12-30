@@ -217,6 +217,18 @@ export interface DiskUsage {
 }
 
 /**
+ * 覆盖迁移前对目标目录的只读检查结果
+ * 对应 Rust 后端的 TargetDirSummary 结构体（serde camelCase）
+ */
+export interface TargetDirSummary {
+  exists: boolean;
+  isEmpty: boolean;
+  entryCount: number;
+  sampleEntries: string[];
+  useRecycleBin: boolean;
+}
+
+/**
  * Tab 页面类型枚举
  */
 export type TabType = 'migration' | 'folders' | 'history' | 'settings';

@@ -21,7 +21,12 @@ import { useDangerousPathCheck, WarningInfo } from '../hooks/useDangerousPathChe
 import WarningConfirmDialog from '../components/WarningConfirmDialog';
 import BatchMigrationReport from '../components/BatchMigrationReport';
 import { useViapStore } from '../store';
-import { formatMigrationFailureMessage, parseTargetExistsConflict } from '../utils/migrationMessages';
+import {
+  buildTargetOverwritePrompt,
+  formatMigrationFailureMessage,
+  inspectTargetDirectory,
+  parseTargetExistsConflict,
+} from '../utils/migrationMessages';
 import {
   buildBatchConfirmMessage, getAvailableSpaceForPath, type BatchReportItem,
 } from '../utils/batchMigration';
@@ -642,10 +647,14 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
       const targetConflict = parseTargetExistsConflict(result.message);
       // 单个数据目录迁移也要处理后端控制协议，否则会把 TARGET_EXISTS_RETRY 直接展示给用户。
       if (!result.success && targetConflict) {
-        const promptMsg = targetConflict.isRetry
-          ? uiText("目标位置已存在同名目录：\n{0}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath)
-          : uiText("目标路径已存在同名目录：\n{0}\n\n覆盖将删除该目录后重新迁移，是否继续？", targetConflict.existingPath);
-        const overwrite = await confirm(promptMsg, {
+        const summary = await inspectTargetDirectory(targetConflict.existingPath);
+        const decision = buildTargetOverwritePrompt(targetConflict.existingPath, summary);
+        if (!decision.allowed) {
+          setMigrationStep('error');
+          setMigrationMessage(decision.blockedReason || decision.message);
+          return;
+        }
+        const overwrite = await confirm(decision.message, {
           title: uiText("目标目录已存在"),
           kind: 'warning',
           okLabel: uiText("覆盖并迁移"),
@@ -875,10 +884,13 @@ export default function LargeFolders({ visible }: { visible: boolean }) {
             results.push({ name: folder.display_name, status: 'failed', reason: uiText("批量已停止") });
             continue;
           }
-          const promptMsg = targetConflict.isRetry
-            ? uiText("{0} 的目标位置已存在同名目录：\n{1}\n\n该目录可能是上次迁移未完成留下的残留，也可能是手动创建的数据。\n覆盖将删除该目录后重新迁移，是否继续？", folder.display_name, targetConflict.existingPath)
-            : uiText("{0} 的目标路径已存在：\n{1}\n\n是否覆盖？", folder.display_name, targetConflict.existingPath);
-          const overwrite = await confirm(promptMsg, {
+          const summary = await inspectTargetDirectory(targetConflict.existingPath);
+          const decision = buildTargetOverwritePrompt(targetConflict.existingPath, summary, folder.display_name);
+          if (!decision.allowed) {
+            results.push({ name: folder.display_name, status: 'skipped', reason: decision.blockedReason || decision.message });
+            continue;
+          }
+          const overwrite = await confirm(decision.message, {
             title: uiText("目标目录已存在"),
             kind: 'warning',
             okLabel: uiText("覆盖并迁移"),
