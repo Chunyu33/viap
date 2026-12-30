@@ -6,6 +6,8 @@
 
 - Fixed CrossFire, QQ, VLC and other apps being marked as "Location unknown"; their install path, size, and migrate/uninstall actions now work normally.
 - Some apps such as CrossFire no longer show a placeholder icon; Viap now finds the correct icon in the install folder.
+- Steam's size no longer includes the game library, so the total at the bottom is no longer double-counted; batch migration selection and stopping mid-run are also more reliable.
+- Before overwriting an existing destination folder, Viap now lists what it contains; with the Recycle Bin turned off, non-empty folders are no longer overwritten directly.
 
 ## v1.4.2
 
