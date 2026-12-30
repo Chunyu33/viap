@@ -177,7 +177,7 @@ impl AppScanner {
             apps.par_iter_mut().for_each(|app| {
                 let dir = std::path::Path::new(&app.install_location);
                 if dir.exists() {
-                    app.estimated_size = crate::utils::get_dir_size_safe(dir) / 1024;
+                    app.estimated_size = app_dir_size_kb(dir);
                 }
             });
             // 写入缓存
@@ -207,7 +207,7 @@ impl AppScanner {
         apps.par_iter_mut().for_each(|app| {
             let dir = std::path::Path::new(&app.install_location);
             if dir.exists() {
-                app.estimated_size = crate::utils::get_dir_size_safe(dir) / 1024;
+                app.estimated_size = app_dir_size_kb(dir);
             }
         });
 
@@ -476,6 +476,13 @@ impl AppScanner {
                     let cached: Vec<SizeUpdate> = ordered
                         .iter()
                         .filter_map(|app| {
+                            // 平台客户端根目录不沿用旧缓存：旧版本缓存的是整个游戏库大小，
+                            // 等 Phase 2 按排除游戏库后的口径重算并覆盖
+                            if !app.install_location.is_empty()
+                                && is_platform_client_root(std::path::Path::new(&app.install_location))
+                            {
+                                return None;
+                            }
                             cache.get(&app.install_location).map(|bytes| SizeUpdate {
                                 install_location: app.install_location.clone(),
                                 size_kb: bytes / 1024,
@@ -502,7 +509,7 @@ impl AppScanner {
                     .map(|app| {
                         let dir = std::path::Path::new(&app.install_location);
                         let size_kb = if dir.exists() {
-                            crate::utils::get_dir_size_safe(dir) / 1024
+                            app_dir_size_kb(dir)
                         } else {
                             0
                         };
@@ -2600,16 +2607,23 @@ fn maybe_push_app(
 // 后处理
 // ============================================================================
 
-/// 子目录去重：若 path_j 是 path_i 的子目录，移除 path_j
-/// 排序后线性扫描 O(n log n)，替代原双层循环 O(n²)
-#[cfg(windows)]
 /// 平台客户端根目录（如 Steam）：目录下同时有启动器 exe 和 steamapps 清单目录。
 /// 它的子目录里的游戏是独立应用，去重时不能被客户端条目按「子目录应用」吞掉。
-#[cfg(windows)]
 fn is_platform_client_root(dir: &Path) -> bool {
     dir.join("steam.exe").is_file() && dir.join("steamapps").is_dir()
 }
 
+/// 应用目录大小（KB）：平台客户端根目录（如 Steam）排除游戏库 steamapps，
+/// 游戏已由各自条目统计，否则客户端条目会把整个库再算一遍、底部总占用虚高。
+fn app_dir_size_kb(dir: &Path) -> u64 {
+    if is_platform_client_root(dir) {
+        return crate::utils::get_dir_size_safe_excluding(dir, &["steamapps"]) / 1024;
+    }
+    crate::utils::get_dir_size_safe(dir) / 1024
+}
+
+/// 子目录去重：若 path_j 是 path_i 的子目录，移除 path_j
+/// 排序后线性扫描 O(n log n)，替代原双层循环 O(n²)
 /// 按路径字典序排序，子目录必然紧跟在父目录后面
 fn dedup_subdirectory_apps(apps: &mut Vec<InstalledApp>) {
     apps.sort_unstable_by(|a, b| {
@@ -2661,7 +2675,7 @@ fn dedup_subdirectory_apps(apps: &mut Vec<InstalledApp>) {
 /// 计算目录下所有文件的总大小（KB）
 #[cfg(windows)]
 fn compute_dir_size_kb(dir: &Path) -> u64 {
-    crate::utils::get_dir_size_safe(dir) / 1024
+    app_dir_size_kb(dir)
 }
 
 // ============================================================================
@@ -3173,6 +3187,27 @@ mod tests {
         let _ = fs::create_dir_all(root.join("steamapps"));
         let _ = fs::write(root.join("steam.exe"), b"MZ");
         assert!(is_platform_client_root(&root));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_platform_client_root_size_excludes_steamapps() {
+        // Steam 客户端根目录的体积不能把 steamapps 游戏库算进去，否则底部总占用重复统计
+        let root = std::env::temp_dir().join("viap_test_platform_size");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::create_dir_all(root.join("steamapps").join("common").join("game"));
+        let _ = fs::write(root.join("steam.exe"), b"MZ");
+        let _ = fs::write(root.join("data.bin"), vec![0u8; 2048]);
+        let _ = fs::write(
+            root.join("steamapps").join("common").join("game").join("game.bin"),
+            vec![0u8; 8192],
+        );
+
+        assert!(is_platform_client_root(&root));
+        // 排除 steamapps 后只统计根目录文件：2 + 2048 字节 = 2 KB
+        assert_eq!(app_dir_size_kb(&root), 2);
+        // 对照：不排除时把游戏库也算进去
+        assert_eq!(crate::utils::get_dir_size_safe(&root) / 1024, 10);
         let _ = fs::remove_dir_all(&root);
     }
 }

@@ -160,6 +160,28 @@ pub fn get_dir_size_safe(path: &Path) -> u64 {
         .sum()
 }
 
+/// 权限无关的目录大小计算，跳过指定名称的一级子目录（不进入被排除目录）。
+/// 用于平台客户端根目录（如 Steam）排除游戏库 steamapps，
+/// 游戏已由各自条目统计，不排除会把整个库重复计入客户端体积。
+pub fn get_dir_size_safe_excluding(path: &Path, excluded_top_level_dirs: &[&str]) -> u64 {
+    WalkDir::new(path)
+        .into_iter()
+        .filter_entry(|entry| {
+            if entry.depth() != 1 || !entry.file_type().is_dir() {
+                return true;
+            }
+            let name = entry.file_name().to_string_lossy();
+            !excluded_top_level_dirs
+                .iter()
+                .any(|excluded| name.eq_ignore_ascii_case(excluded))
+        })
+        .filter_map(|e| e.ok())
+        .filter_map(|e| e.metadata().ok())
+        .filter(|m| m.is_file())
+        .map(|m| m.len())
+        .sum()
+}
+
 /// 展开路径中的环境变量（如 %APPDATA%/subdir → C:/Users/.../AppData/Roaming/subdir）
 pub fn expand_env_vars(path_str: &str) -> String {
     let mut result = String::with_capacity(path_str.len());
